@@ -1,5 +1,25 @@
 """缺陷单生成：把失败结果整理成可提交的缺陷。"""
+from __future__ import annotations
+
 from ..models import Case, Endpoint, RunItem
+
+
+def external_issue_payload(run: "Run" | None, item: RunItem, case: Case, ep: Endpoint,
+                           run_id: int) -> dict:
+    """给外部系统（GitHub Issue）的内容：只包含可公开的复现信息。"""
+    req = item.request or {}
+    method = req.get("method", ep.method)
+    url = req.get("url", "")
+    title = f"[API 回归] {method} {ep.path} 失败（{item.status}）"
+    body = (
+        f"run_id: {run_id}\n"
+        f"case: {case.name}\n"
+        f"request: {method} {url}\n"
+        f"resp_status: {item.resp_status}\n"
+        f"verdict: {item.verdict} ({item.verdict_reason})\n"
+        f"evidence: {item.rule_hits or []}\n"
+    )
+    return {"title": title[:250], "body": body[:4000]}
 
 
 def build_issue(project_id: int, run_id: int, item: RunItem, case: Case, ep: Endpoint,

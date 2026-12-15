@@ -16,7 +16,9 @@ from collections import defaultdict
 import httpx
 from sqlalchemy.orm import Session
 
-from ..models import Case, CaseDependency, Endpoint, Run, RunItem, RunVariable
+from ..models import (
+    Case, CaseDependency, ChangeEndpoint, Endpoint, Run, RunItem, RunVariable,
+)
 from . import safety
 
 CONCURRENCY = 5
@@ -285,12 +287,20 @@ async def execute_run(
     extra_headers: dict | None = None,
 ) -> list[dict]:
     """执行 run 关联项目的所有启用用例（含依赖链），写入 run_items/run_variables。"""
-    cases = (
+    q = (
         db.query(Case)
         .join(Endpoint, Endpoint.id == Case.endpoint_id)
         .filter(Endpoint.project_id == run.project_id, Case.enabled.is_(True))
-        .all()
     )
+    # 若 run 绑定了变更，只跑该变更涉及的接口的用例
+    if getattr(run, "change_id", None):
+        changed = [
+            ce.endpoint_id for ce in db.query(ChangeEndpoint).filter(
+                ChangeEndpoint.change_id == run.change_id).all()
+            if ce.endpoint_id is not None
+        ]
+        q = q.filter(Endpoint.id.in_(changed)) if changed else q.filter(Endpoint.id == -1)
+    cases = q.all()
     case_by_id = {c.id: c for c in cases}
     case_ids = set(case_by_id)
     deps = (

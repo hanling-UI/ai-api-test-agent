@@ -15,8 +15,8 @@ from .config import OPENAI_API_KEY
 from .db import SessionLocal, get_db
 from .graph import resume_run, start_run
 from .models import (
-    Approval, AuditLog, Case, CaseDependency, Endpoint, ExternalWrite, Issue, Project,
-    ProjectMember, Run, RunItem, RunVariable, ToolCall, User,
+    Approval, AuditLog, Case, CaseDependency, Change, ChangeEndpoint, Endpoint, ExternalWrite, Issue,
+    Project, ProjectMember, Run, RunItem, RunVariable, ToolCall, User,
 )
 from .security import (
     create_token, current_user, project_role, require_role, verify_password,
@@ -935,6 +935,38 @@ def get_run_trace(rid: int, user: User = Depends(current_user), db: Session = De
     }
 
 
+@router.post("/runs/{rid}/items/{iid}/approval")
+def request_issue_approval(rid: int, iid: int, user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    """为「把该失败项提交为 GitHub Issue」发起审批；返回将写入的目标与内容预览。"""
+    run = db.get(Run, rid)
+    if run is None:
+        raise HTTPException(404, "运行不存在")
+    require_role(db, user, run.project_id, "tester")
+    item = db.get(RunItem, iid)
+    if item is None or item.run_id != rid:
+        raise HTTPException(404, "运行项不存在")
+    if (item.manual_verdict or item.verdict) != "bug":
+        raise HTTPException(400, "只有判定为 bug 的项才能发起缺陷提交审批")
+    case = db.get(Case, item.case_id)
+    ep = db.get(Endpoint, case.endpoint_id)
+    from .services import github
+    from .services.issues import external_issue_payload
+
+    repo = github.default_repo()
+    if run.change_id:
+        ch = db.get(Change, run.change_id)
+        if ch is not None and ch.repo:
+            repo = ch.repo
+    payload = external_issue_payload(run, item, case, ep, run.id)
+    target = f"{repo}#run{run.id}/item{item.id}"
+    row = harness.request_approval(db, run.id, "create_issue", target, payload)
+    audit(db, user.id, "approval.request", f"item={iid}", f"target={target}")
+    db.commit()
+    return {"approval_id": row.id, "status": row.status, "target": target,
+            "preview": payload, "content_hash": row.content_hash}
+
+
 @router.post("/approvals/{aid}/approve")
 def approve_request(aid: int, user: User = Depends(current_user),
                     db: Session = Depends(get_db)):
@@ -950,6 +982,29 @@ def approve_request(aid: int, user: User = Depends(current_user),
     audit(db, user.id, "approval.approve", f"approval={aid}", f"action={row.action} target={row.target}")
     db.commit()
     return {"id": aid, "status": "approved"}
+
+
+class IssueWriteIn(BaseModel):
+    approval_id: int
+
+
+@router.post("/runs/{rid}/items/{iid}/create-issue")
+async def create_issue_from_item(rid: int, iid: int, payload: IssueWriteIn,
+                                 user: User = Depends(current_user),
+                                 db: Session = Depends(get_db)):
+    """人工确认后执行外部写（GitHub Issue），服务端校验审批与幂等。"""
+    run = db.get(Run, rid)
+    if run is None:
+        raise HTTPException(404, "运行不存在")
+    require_role(db, user, run.project_id, "tester")
+    from .tools import execute_tool
+
+    try:
+        return await execute_tool(db, run, user, "create_issue", {
+            "run_id": rid, "run_item_id": iid, "approval_id": payload.approval_id,
+        })
+    except harness.HarnessError as exc:
+        raise HTTPException(400, f"{exc.code}: {exc.message}") from exc
 
 
 @router.post("/approvals/{aid}/reject")
@@ -1011,6 +1066,100 @@ async def stream_run(rid: int, user: User = Depends(current_user),
             await asyncio.sleep(0.5)
 
     return StreamingResponse(gen(), media_type="text/event-stream")
+
+
+# ------------------------------------------------------------------ 变更（PR）
+class ChangeIn(BaseModel):
+    repo: str | None = None
+    pr_number: int | None = None
+
+
+def _change_view(db: Session, ch: Change) -> dict:
+    eps = db.query(ChangeEndpoint).filter(ChangeEndpoint.change_id == ch.id).all()
+    return {
+        "id": ch.id, "project_id": ch.project_id, "source": ch.source, "repo": ch.repo,
+        "pr_number": ch.pr_number, "commit_sha": ch.commit_sha, "base_sha": ch.base_sha,
+        "title": ch.title, "summary": ch.summary, "risk_level": ch.risk_level,
+        "status": ch.status,
+        "created_at": ch.created_at.isoformat() if ch.created_at else None,
+        "endpoints": [
+            {"id": e.id, "endpoint_id": e.endpoint_id, "method": e.method, "path": e.path,
+             "change_type": e.change_type, "diff_summary": e.diff_summary}
+            for e in eps
+        ],
+    }
+
+
+@router.post("/projects/{pid}/changes")
+async def create_change(pid: int, payload: ChangeIn, user: User = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    """从 PR 读取变更（第一版对接本地 mock GitHub）。"""
+    require_role(db, user, pid, "tester")
+    project = db.get(Project, pid)
+    if project is None:
+        raise HTTPException(404, "项目不存在")
+    from .services import github
+    from .services.changes import create_change_from_pr
+
+    repo = payload.repo or github.default_repo()
+    number = payload.pr_number or 42
+    try:
+        ch = await create_change_from_pr(db, project, repo, number, user.id)
+    except github.GitHubError as exc:
+        audit(db, user.id, "change.fetch_failed", f"repo={repo} pr={number}", exc.code)
+        db.commit()
+        raise HTTPException(502 if exc.code in ("github_unreachable", "ratelimit") else 400,
+                            f"{exc.code}: {exc.message}") from exc
+    audit(db, user.id, "change.create", f"change={ch.id}", f"{repo}#{number}@{ch.commit_sha[:8]}")
+    db.commit()
+    return _change_view(db, ch)
+
+
+@router.get("/projects/{pid}/changes")
+def list_changes(pid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    require_role(db, user, pid, "viewer")
+    rows = db.query(Change).filter(Change.project_id == pid).order_by(Change.id.desc()).limit(20).all()
+    return [_change_view(db, c) for c in rows]
+
+
+@router.get("/changes/{cid}")
+def get_change(cid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    ch = db.get(Change, cid)
+    if ch is None:
+        raise HTTPException(404, "变更不存在")
+    require_role(db, user, ch.project_id, "viewer")
+    return _change_view(db, ch)
+
+
+class ChangeRunIn(BaseModel):
+    agent_mode: str = "pipeline"
+    budget: dict | None = None
+
+
+@router.post("/changes/{cid}/runs")
+async def create_change_run(cid: int, payload: ChangeRunIn, user: User = Depends(current_user),
+                            db: Session = Depends(get_db)):
+    """为指定变更创建一次回归 run（绑定 commit SHA，只跑变更涉及的接口）。"""
+    ch = db.get(Change, cid)
+    if ch is None:
+        raise HTTPException(404, "变更不存在")
+    require_role(db, user, ch.project_id, "tester")
+    project = db.get(Project, ch.project_id)
+    if project.env == "prod":
+        raise HTTPException(403, "prod 项目不允许自动执行")
+    run = Run(project_id=ch.project_id, status="pending", created_by=user.id,
+              change_id=ch.id, commit_sha=ch.commit_sha,
+              agent_mode=payload.agent_mode if payload.agent_mode in ("pipeline", "agent") else "pipeline",
+              budget=payload.budget or {})
+    db.add(run)
+    db.flush()
+    audit(db, user.id, "change.run", f"run={run.id}", f"change={ch.id} sha={ch.commit_sha[:8]}")
+    db.commit()
+    if run.agent_mode == "agent":
+        asyncio.create_task(_agent_job(run.id, user.id))
+    else:
+        asyncio.create_task(_run_job(run.id, user.id))
+    return {"run_id": run.id, "change_id": ch.id, "commit_sha": ch.commit_sha}
 
 
 # ------------------------------------------------------------------ 缺陷

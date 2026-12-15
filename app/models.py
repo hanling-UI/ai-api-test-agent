@@ -105,6 +105,37 @@ class RunVariable(Base):
     status: Mapped[str] = mapped_column(String(20), default="resolved")  # resolved/missing/blocked
 
 
+class Change(Base):
+    """一次接口变更（PR 或上传的 OpenAPI diff）。"""
+    __tablename__ = "changes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    source: Mapped[str] = mapped_column(String(20), default="github")  # github/upload
+    repo: Mapped[str] = mapped_column(String(160), default="")
+    pr_number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    commit_sha: Mapped[str] = mapped_column(String(80), default="")
+    base_sha: Mapped[str] = mapped_column(String(80), default="")
+    title: Mapped[str] = mapped_column(String(300), default="")
+    summary: Mapped[str] = mapped_column(Text, default="")
+    risk_level: Mapped[str] = mapped_column(String(20), default="low")
+    status: Mapped[str] = mapped_column(String(20), default="open")
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ChangeEndpoint(Base):
+    __tablename__ = "change_endpoints"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    change_id: Mapped[int] = mapped_column(ForeignKey("changes.id"), index=True)
+    endpoint_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    method: Mapped[str] = mapped_column(String(10), default="GET")
+    path: Mapped[str] = mapped_column(String(300), default="")
+    change_type: Mapped[str] = mapped_column(String(20), default="modified")  # added/modified/removed
+    diff_summary: Mapped[str] = mapped_column(Text, default="")
+
+
 class Run(Base):
     __tablename__ = "runs"
 

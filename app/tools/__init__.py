@@ -147,6 +147,59 @@ async def _draft_issue(db: Session, user: User, run: Run, a: DraftIssueIn) -> di
     return {"created": created}
 
 
+async def _get_pr_changes(db: Session, user: User, run: Run, a: GetPrChangesIn) -> dict:
+    from ..services import github
+
+    pr = await github.get_pr(a.repo, a.pr_number)
+    files = await github.get_pr_files(a.repo, a.pr_number)
+    return {
+        "repo": a.repo, "pr_number": a.pr_number,
+        "title": pr.get("title", ""),
+        "commit_sha": (pr.get("head") or {}).get("sha", ""),
+        "base_sha": (pr.get("base") or {}).get("sha", ""),
+        "endpoints": github.parse_changed_endpoints(files),
+    }
+
+
+async def _create_issue(db: Session, user: User, run: Run, a: CreateIssueIn) -> dict:
+    from ..models import Case, Change, Endpoint, RunItem
+    from ..services import github
+    from ..services.issues import external_issue_payload
+
+    target_run = db.get(Run, a.run_id)
+    if target_run is None:
+        raise harness.HarnessError("not_found", f"run {a.run_id} 不存在")
+    item = db.get(RunItem, a.run_item_id)
+    if item is None or item.run_id != a.run_id:
+        raise harness.HarnessError("not_found", "run_item 不存在")
+    case = db.get(Case, item.case_id)
+    ep = db.get(Endpoint, case.endpoint_id)
+    repo = github.default_repo()
+    if target_run.change_id:
+        ch = db.get(Change, target_run.change_id)
+        if ch is not None and ch.repo:
+            repo = ch.repo
+
+    payload = external_issue_payload(target_run, item, case, ep, target_run.id)
+    target = f"{repo}#run{a.run_id}/item{a.run_item_id}"
+    # 服务端校验批准（内容变化失效、一次性消费）
+    harness.consume_approval(db, a.approval_id, "create_issue", target, payload)
+    row, created = harness.claim_external_write(
+        db, target_run.id, "github", "issue", target, payload)
+    if not created and row.external_url:
+        return {"issue_url": row.external_url, "idempotent": True}
+    try:
+        result = await github.create_issue(repo, payload["title"], payload["body"])
+    except github.GitHubError as exc:
+        row.status = "failed"
+        db.flush()
+        raise harness.HarnessError(exc.code, exc.message) from exc
+    row.external_url = str(result.get("html_url") or "")
+    db.flush()
+    return {"issue_url": row.external_url, "number": result.get("number"),
+            "idempotent": False}
+
+
 @dataclass
 class ToolSpec:
     name: str
@@ -175,6 +228,12 @@ TOOLS: dict[str, ToolSpec] = {
     "draft_issue": ToolSpec(
         "draft_issue", "write_draft", DraftIssueIn,
         "为判为 bug 的失败项生成缺陷草稿（不写外部系统）。", _draft_issue),
+    "get_pr_changes": ToolSpec(
+        "get_pr_changes", "read", GetPrChangesIn,
+        "读取指定仓库 PR 的文件差异，解析出被改动的接口（method+path）。", _get_pr_changes),
+    "create_issue": ToolSpec(
+        "create_issue", "write_external", CreateIssueIn,
+        "在审批通过后向 GitHub 创建 Issue；同一 run/内容只会写一次（幂等）。", _create_issue),
 }
 
 
@@ -217,23 +276,28 @@ async def execute_tool(db: Session, run: Run, user: User, name: str, args: dict[
         db.commit()
         raise
 
-    with harness.Stopwatch() as sw:
-        try:
-            result = await spec.fn(db, user, run, parsed)
-        except harness.HarnessError as exc:
-            harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=False,
-                                  error_type=exc.code, duration_ms=sw.ms,
-                                  result_summary=exc.message[:300])
-            db.commit()
-            raise
-        except Exception as exc:  # noqa: BLE001
-            harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=False,
-                                  error_type=type(exc).__name__, duration_ms=sw.ms,
-                                  result_summary=str(exc)[:300])
-            db.commit()
-            raise harness.HarnessError("tool_failed", f"{name} 执行失败：{exc}") from exc
+    import time
+
+    t0 = time.perf_counter()
+    try:
+        result = await spec.fn(db, user, run, parsed)
+    except harness.HarnessError as exc:
+        harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=False,
+                              error_type=exc.code,
+                              duration_ms=int((time.perf_counter() - t0) * 1000),
+                              result_summary=exc.message[:300])
+        db.commit()
+        raise
+    except Exception as exc:  # noqa: BLE001
+        harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=False,
+                              error_type=type(exc).__name__,
+                              duration_ms=int((time.perf_counter() - t0) * 1000),
+                              result_summary=str(exc)[:300])
+        db.commit()
+        raise harness.HarnessError("tool_failed", f"{name} 执行失败：{exc}") from exc
 
     harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=True,
-                          duration_ms=sw.ms, result_summary=str(result)[:300])
+                          duration_ms=int((time.perf_counter() - t0) * 1000),
+                          result_summary=str(result)[:300])
     db.commit()
     return result
