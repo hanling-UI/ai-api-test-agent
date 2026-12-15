@@ -6,14 +6,14 @@
 - 跨接口依赖：显式 DAG、JSONPath 变量与来源追溯、缺失/上游失败/环 → blocked（不发请求）；
 - Harness：工具 Pydantic 校验、预算（工具/模型调用/秒）、审批（目标+内容哈希、一次性消费）、外部写幂等、工具 trace、启动中断标记、审计；
 - 分层证据归因（传输/前置/HTTP断言/历史基线/不确定）、人工改判保留自动结论；
-- GitHub：PR 读取 + diff 解析（含字段级变化）+ mock Issue 写入；真实 GitHub 未接；
+- GitHub：PR 读取 + diff 解析（含字段级变化）；mock 测试 + 真实私有仓库联调（PR #1 读取、审批后创建 Issue #3，见 `eval/results/github_live.json`）；
 - 评测：34 条归因基准、10 项安全门禁、11 类端到端（单次 11/11）、指标快照、单/多 Agent 对照（小样本，已执行）；
 - 交付物：架构图/流程图已按改造后重画（`docs/images/`）；`docs/FAILURES.md`、`docs/ARCHITECTURE.md`、`docs/EVAL.md`、`docs/SCHEMA.md`、`docs/DEMO.md`、`docs/EXPERIMENTS.md` 已更新；
 - 自动化：`python -m pytest tests eval/test_metrics.py -q` → 44 passed。
 
 ## 仍未验证 / 未做（不得在 README/简历声称）
 
-1. **真实 GitHub**：已提供 `USE_REAL_GITHUB=1` + `GITHUB_TOKEN`/`GITHUB_REPO`/`GITHUB_API_BASE` 接入入口；但本机没有真实 token，真实读写与限流/权限行为尚未实测（mock 覆盖 403/404 等）；
+1. **真实 GitHub 的边界**：已实测单仓库（私有测试仓库）PR 读取、diff 解析与审批后创建 Issue；未验证真实 403/429、多仓库/组织权限、webhook、PR 评论/自动触发（后两者未实现）；
 2. **统计稳定性**：11 类端到端是单次运行；重复测量下的完成率、P50/P95、人工改判率仍未统计；
 3. **成本**：LLM/API 费用未计量，只有调用次数、工具次数与耗时；
 4. **归因基准**：34 条是与规则同源构造的固定回归集，不是独立标注，不能外推准确率；

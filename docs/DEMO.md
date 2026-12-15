@@ -71,11 +71,12 @@ python eval\metrics_report.py # 从当前数据库汇总指标（单次快照）
 4. 运行 `run_demo.bat` / `run_demo.py`。真实模式不启动 mock GitHub，但仍启动本地被测 mock（9000）；打开 `/changes`，仓库和 PR 填你的真实仓库/PR。
 5. 未点「批准并提交」不会真实写 Issue；只读测试不需要批准。撤销 PAT 即可停用。
 6. 可先跑只读连通性检查：`python eval\github_live_check.py [PR号]`（不会写 Issue，也不会打印 token）。
+7. 已联调结果（私有测试仓库）：PR #1 → `GET /orders/{order_id}`；变更 run 39 → bug；审批 #7 → Issue #3。详见 `docs/EVAL.md` 4.5。
 
 注意：`GITHUB_TOKEN` 只放本机 `.env`；不要提交/发到聊天里。
 
 ## 2. 数据说明
 
-- 演示数据全部是本地 mock（示例商城 + mock GitHub），**没有接真实 GitHub**；
+- 默认演示数据是本地 mock（示例商城 + mock GitHub）；真实 GitHub 是可选模式，已用私有测试仓库联调（见上）；
 - 新鲜数据库的 12 条用例 = 4 条人工基线 + 6 条演示用例 + 2 条依赖链用例；不依赖模型生成也能演示；
 - 模型生成用例按钮需要 `OPENAI_API_KEY`（`.env` 或环境变量），失败时不影响执行/归因。

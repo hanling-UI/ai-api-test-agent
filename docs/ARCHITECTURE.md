@@ -20,7 +20,7 @@
 | Agent（可选） | `app/agent/loop.py`（单）、`app/agent/multi.py`（候选多，不默认） | OpenAI 兼容 Function Calling；只能调 allowlist 工具；模型不可用自动降级 |
 | 工具层 | `app/tools/__init__.py` | 8 个工具（load/select/run/get_run/get_failure_evidence/draft/get_pr_changes/create_issue）；Pydantic 入参；统一 `execute_tool` |
 | Harness | `app/services/harness.py`、`app/services/safety.py`、`app/services/github.py` | allowlist、方法策略、危险动作、凭证过滤与脱敏、预算、审批、幂等、trace、启动恢复、GitHub 错误分类 |
-| 外部 | `mock_server/`、`mock_github/`、DashScope（Qwen） | 被测服务与 GitHub 先本地 mock；LLM 走 OpenAI 兼容接口 |
+| 外部 | 被测 mock、`mock_github/`、真实 GitHub REST（开关）、DashScope（Qwen） | 被测服务默认本地 mock；GitHub 默认 mock，可切真实 api.github.com（PR 读取 + 审批后建 Issue 已联调）；LLM 走 OpenAI 兼容接口 |
 | 数据 | PostgreSQL（`app/models.py`）、`app/migrations.py` | 项目/接口/用例/运行/结果/依赖/变量/工具调用/审批/外部写/变更/审计；无 Alembic，幂等迁移 |
 | 评测 | `eval/` | 34 条归因基准、10 项安全门禁、11 类端到端、指标快照、单/多 Agent 对照 |
 

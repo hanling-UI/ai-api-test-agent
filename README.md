@@ -53,7 +53,8 @@ cd D:\项目\api-test-agent
 | 11 类端到端（干净库） | 11/11（单次运行；变更 run 7 条，只覆盖变更接口） |
 | 单元测试 | `python -m pytest tests eval/test_metrics.py -q` → 44 passed |
 | 单/多 Agent 对照 | 各 5 轮全部有效；completion/grounded 两者均 1.0；工具调用 5.4 vs 5.0，**未观察到 grounded 收益，不采用为默认** |
-| 指标快照（当前 demo 库） | 14 runs；P50 491ms / P95 521ms；人工改判 0（尚未人工复核，不能当“无误报”）；变更接口覆盖 2/3 |
+| 真实 GitHub 联调 | 私有测试仓库 PR #1 解析出 1 个接口；变更 run 39 发现 bug；审批 #7 后创建 Issue #3（见 `eval/results/github_live.json`） |
+| 指标快照（当前 demo 库） | 37 runs；P50 487ms / P95 532ms；人工改判 0（尚未人工复核，不能当“无误报”）；变更覆盖 change#1 2/3、change#2 1/1 |
 
 ```bash
 python eval/agent_eval.py      # 34 条归因基准（规则同源）
@@ -61,9 +62,10 @@ python eval/security_eval.py   # 安全/Harness 10 项
 python eval/e2e_eval.py        # 11 类端到端（需 app/mock/mock_github/Postgres）
 python eval/agent_ab.py        # 单/多 Agent 对照（需服务与模型 key）
 python eval/metrics_report.py  # 数据库指标快照
+python eval/github_live_check.py 1  # 真实 GitHub 只读检查（需配置 .env）
 ```
 
-**限制**：34 条基准与规则同源，只证明口径一致、不漂移；11/11 是单次运行；A/B 每组只有 5 次、单一 PR 场景（首轮曾被模型服务欠费打断，已复跑）。失败案例见 [docs/FAILURES.md](docs/FAILURES.md)，限制见 [docs/LIMITS.md](docs/LIMITS.md)，对照细节见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
+**限制**：34 条基准与规则同源，只证明口径一致、不漂移；11/11 是单次运行；A/B 每组只有 5 次、单一 PR 场景（首轮曾被模型服务欠费打断，已复跑）；真实 GitHub 只验证了单仓库的 PR 读取与审批后创建 Issue。失败案例见 [docs/FAILURES.md](docs/FAILURES.md)，限制见 [docs/LIMITS.md](docs/LIMITS.md)，对照细节见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
 
 ---
 
@@ -76,7 +78,7 @@ cd D:\项目\api-test-agent
 .\run_demo.bat
 ```
 
-脚本会：`docker compose up -d db`（Postgres 5434）→ 启动 mock(9000)、mock GitHub(9100)、应用(8000)；
+脚本会：`docker compose up -d db`（Postgres 5434）→ 启动 mock(9000)、mock GitHub(9100)、应用(8000)（默认 mock；真实 GitHub 模式不启动 mock GitHub，见下方「接入真实 GitHub」）；
 首次启动自动建账号、示例项目、**16 个接口 / 12 条确定性用例**（4 基线 + 6 演示 + 2 依赖链）。
 打开 http://127.0.0.1:8000 或 http://127.0.0.1:8000/changes 。
 也可在 PyCharm 中右键 `run_demo.py` → Run（等价，Stop 停止）。账号：admin/tester/viewer@demo.com，密码 `demo1234`。
@@ -112,9 +114,10 @@ LLM_FAST         qwen-flash
 LLM_SMART        qwen-plus
 JWT_SECRET       随机长串
 DEMO_PASSWORD    demo1234
-GITHUB_API_BASE  可选：默认为 mock（http://127.0.0.1:9100）；接真实 GitHub 时设为 https://api.github.com
-GITHUB_TOKEN     可选：真实 token（第一版未接真实仓库）
-GITHUB_REPO      可选：如 owner/repo
+USE_REAL_GITHUB   可选：1 = 使用真实 GitHub（需要同时设置下面的 token 与 repo）
+GITHUB_API_BASE  真实模式默认 https://api.github.com；mock 模式为 http://127.0.0.1:9100
+GITHUB_TOKEN     真实 GitHub token（只放本机 .env，绝不要提交）
+GITHUB_REPO      真实仓库，如 owner/repo
 ```
 
 3. `start.py` 会在容器内同时拉起被测 mock（127.0.0.1:9000）与应用（$PORT），
@@ -126,6 +129,7 @@ GITHUB_REPO      可选：如 owner/repo
 
 1. **你准备**：一个测试仓库 + 一个 PR（不要拿重要仓库试写操作）；在 GitHub 生成 fine-grained PAT，
    只授权这个仓库，权限至少：**Pull requests: Read**、**Issues: Read and write**（建议再加 Contents: Read）。
+   新版权限页面需要先点 **+ Add permissions** 添加这三项，再设置级别。
    classic token 则需要 `repo` scope。Token 只放在本机，不要提交/发给别人。
 2. **让 PR 的 diff 能解析出接口**：当前解析器只扫描文件名含 `openapi` / `swagger` / `api-doc` / `apispec`
    的文件，识别其中的 ` /path:` + `get/post/...`。测试仓库可以放一个 `openapi.yaml`，例如：
@@ -158,7 +162,8 @@ GITHUB_REPO      可选：如 owner/repo
    ```
    脚本不会创建/修改 Issue，也不会打印 token。
 7. **安全**：`GITHUB_TOKEN` 不进入前端、不写日志；本地 mock 测试覆盖了 403/404 等错误映射。
-   目前环境没有真实 token，**真实写入路径尚未在本机实测**；配置后可按上面步骤跑一次只读验证。
+8. **已联调（2026-12-15，私有测试仓库）**：PR #1 只读解析出 1 个接口；应用创建变更 run 39（5 用例：2 通过、1 bug、2 blocked）；审批 #7 通过后**真实创建 Issue #3**。证据见 `eval/results/github_live.json`。
+   未验证：真实 403/429、多仓库/组织权限、webhook / PR 评论（代码未实现）。
 
 ## 六、三种接入方式
 
@@ -201,7 +206,7 @@ GITHUB_REPO      可选：如 owner/repo
 
 ## 九、已知限制
 
-- 真实 GitHub 已支持通过 `USE_REAL_GITHUB=1` + PAT 接入；但本机没有真实 token，真实读写/write path 尚未实测（mock 覆盖 403/404/幂等）。
+- 真实 GitHub 已通过私有测试仓库联调：PR #1 读取 + 审批后创建 Issue #3；但只覆盖单仓库单 PR，真实 403/429、多仓库/组织权限、webhook、PR 评论未验证。
 - 端到端 11/11 是单次运行；多次测量的稳定性、LLM 费用计量尚未做。
 - 34 条归因基准与规则同源，不是独立人工标注；不能外推泛化准确率。
 - 图内状态仍用 InMemorySaver；重启只做了运行状态的中断标记，未做完整恢复演练。

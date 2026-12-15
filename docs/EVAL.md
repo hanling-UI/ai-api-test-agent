@@ -53,6 +53,7 @@
 | 已知缺陷 | 鉴权绕过被判 bug（R3_AUTH_BYPASS），拒绝用例问题被归为 case_error，缺路径参数被 blocked | 
 | 审批 → 创建 mock Issue | 未批准拒绝；批准后返回 `issue_url`；再次确认 `idempotent=true` |
 | 单/多 Agent 对照（真实模型） | 各 5 轮全部有效；completion/grounded 两者均 1.0；工具调用 5.4 vs 5.0；未见 grounded 收益 → 不采用为默认；见 4.3 |
+| 真实 GitHub 联调（私有测试仓库） | PR #1 只读解析出 1 个接口；变更 run 39（2 通过/1 bug/2 blocked）；审批 #7 后真实创建 Issue #3；见 4.5 |
 
 > 更早一次运行在含 LLM 生成用例的 pgv 数据上验证过：48 条用例/18 通过/30 失败，依赖链 `order_id=2` 来源 run_item 可追溯；该数据不是干净库默认集，仅作历史观察。
 
@@ -81,16 +82,17 @@
 
 | 指标 | 值 | 说明 |
 |---|---|---|
-| run 总数 / 状态 | 34：done 15、awaiting_confirm 19 | 全部已结束；不含运行中 |
+| run 总数 / 状态 | 37：done 15、awaiting_confirm 22 | 全部已结束；不含运行中 |
 | 任务完成率 | 1.0 | 按定义 done+awaiting_confirm / 已结束 run |
-| run 时长 P50 / P95 | 486.0ms / 520.7ms | 34 个已结束 run |
-| run_item 归因 | bug 19、case_error 19、precondition_failed 19；空 verdict 76 | 含 A/B 运行 |
-| 需复核率 | 0.6316（36/57） | 有 verdict 的 run_item |
+| run 时长 P50 / P95 | 487.0ms / 531.6ms | 37 个已结束 run |
+| run_item 归因 | bug 22、case_error 19、precondition_failed 25；空 verdict 82 | 含 A/B 与真实 GitHub 联调 |
+| 需复核率 | 0.5909（39/66） | 有 verdict 的 run_item |
 | 人工改判率 | 0.0（0 次人工改判） | failed/blocked 的 run_item；尚未人工复核，不能当“规则无误报” |
 | 变更接口覆盖率（change #1） | 0.6667（2/3） | POST /refunds 未在项目导入 |
+| 变更接口覆盖率（change #2，真实 PR） | 1.0（1/1） | GET /orders/{order_id}；真实 GitHub 读取 |
 | agent 模式 | 8 run / 42 次工具调用（5.25 次/run） | 含 A/B 与早期调试 run |
 | multi 模式 | 9 run / 43 次工具调用（4.78 次/run） | 候选实验模式 |
-| 外部写入 | 1 created / 2 approvals | 审批后创建，幂等 |
+| 外部写入 | 3 created / 7 approvals | 含 mock 与真实 GitHub Issue；审批后创建，幂等 |
 
 > 人工改判数 0；脚本分母口径见 `eval/metrics_report.py` 头部，表格中“率”只在小样本下有参考意义。
 
@@ -121,9 +123,18 @@
 7. 新项目默认 `auth_token="mock-token"` → 默认改空，演示项目由 bootstrap 显式设置；
 8. 预算耗尽时单 Agent 仍继续循环 → 增加最后一步强制总结，并在预算耗尽时停止；LLM 调用数写入 run 供对照。
 
+### 4.5 真实 GitHub 联调（2026-12-15，私有测试仓库）
+
+- 仓库：`hanling-UI/github-live-test`（private）；PR #1 只改了一个 `openapi.yaml`；
+- Token：fine-grained，Pull requests 只读、Issues 读写、Contents 只读；保存在本机 `.env`，未提交；
+- 读取检查：`python eval/github_live_check.py 1` → 仓库访问 OK、Issues 读取 OK、PR 1 个文件、解析出 `GET /orders/{order_id}`；
+- 应用读取：`/changes` → change #2；pipeline run 39：5 条用例，2 通过、1 bug（`R3_AUTH_BYPASS`，run_item 148）、2 blocked；
+- 真实写入：对 bug 项发起审批 #7 → 批准 → create-issue 返回 `issue_url=https://github.com/hanling-UI/github-live-test/issues/3`、`idempotent=false`；随后 `GET /issues/3` 验证 `state=open`；
+- 结果文件：`eval/results/github_live.json`。未验证：真实 403/429、多仓库/组织权限、webhook、PR 评论（未实现）。
+
 ## 5. 仍未测量 / 未做
 
-- 真实 GitHub（仅 mock，token/webhook/限流/权限未验证）；
+- 真实 GitHub 的 403/429、多仓库/组织权限、webhook、PR 评论未验证（单仓库 PR 读取与审批后创建 Issue 已联调）；
 - 多次重复测量下的变更覆盖率、人工改判率、P50/P95 波动；
 - LLM 费用计量（只有调用次数/工具次数/耗时）；
 - 34 条归因基准的独立人工复核（目前是规则同源构造）；
