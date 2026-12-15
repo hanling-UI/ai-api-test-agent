@@ -52,7 +52,7 @@ cd D:\项目\api-test-agent
 | 10 项安全/Harness 门禁 | 10/10 |
 | 11 类端到端（干净库） | 11/11（单次运行；变更 run 7 条，只覆盖变更接口） |
 | 单元测试 | `python -m pytest tests eval/test_metrics.py -q` → 44 passed |
-| 单/多 Agent 对照 | 各 3 轮；第 3 轮因 DashScope 账户问题降级；completion/grounded 两者均 0.667，**未观察到多 Agent 收益，不采用为默认** |
+| 单/多 Agent 对照 | 各 5 轮全部有效；completion/grounded 两者均 1.0；工具调用 5.4 vs 5.0，**未观察到 grounded 收益，不采用为默认** |
 | 指标快照（当前 demo 库） | 14 runs；P50 491ms / P95 521ms；人工改判 0（尚未人工复核，不能当“无误报”）；变更接口覆盖 2/3 |
 
 ```bash
@@ -63,7 +63,7 @@ python eval/agent_ab.py        # 单/多 Agent 对照（需服务与模型 key�
 python eval/metrics_report.py  # 数据库指标快照
 ```
 
-**限制**：34 条基准与规则同源，只证明口径一致、不漂移；11/11 是单次运行；A/B 有效样本仅每模式 2 次（第 3 轮遇到模型服务欠费）。失败案例见 [docs/FAILURES.md](docs/FAILURES.md)，限制见 [docs/LIMITS.md](docs/LIMITS.md)，对照细节见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
+**限制**：34 条基准与规则同源，只证明口径一致、不漂移；11/11 是单次运行；A/B 每组只有 5 次、单一 PR 场景（首轮曾被模型服务欠费打断，已复跑）。失败案例见 [docs/FAILURES.md](docs/FAILURES.md)，限制见 [docs/LIMITS.md](docs/LIMITS.md)，对照细节见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
 
 ---
 
@@ -122,6 +122,44 @@ GITHUB_REPO      可选：如 owner/repo
 
 ---
 
+### 接入真实 GitHub（可选；默认是本地 mock）
+
+1. **你准备**：一个测试仓库 + 一个 PR（不要拿重要仓库试写操作）；在 GitHub 生成 fine-grained PAT，
+   只授权这个仓库，权限至少：**Pull requests: Read**、**Issues: Read and write**（建议再加 Contents: Read）。
+   classic token 则需要 `repo` scope。Token 只放在本机，不要提交/发给别人。
+2. **让 PR 的 diff 能解析出接口**：当前解析器只扫描文件名含 `openapi` / `swagger` / `api-doc` / `apispec`
+   的文件，识别其中的 ` /path:` + `get/post/...`。测试仓库可以放一个 `openapi.yaml`，例如：
+   ```yaml
+   openapi: 3.0.0
+   info: {title: github-live-test, version: "1.0"}
+   paths:
+     /orders/{order_id}:
+       get:
+         responses:
+           '200': {description: ok}
+   ```
+   新建分支修改该文件后提 PR；若 PR 不涉及这类文件，会解析成功但变更接口为 0（这是预期行为）。
+3. **本机配置**：在 `api-test-agent/.env` 写入（`.env` 已被 gitignore）：
+   ```
+   USE_REAL_GITHUB=1
+   GITHUB_API_BASE=https://api.github.com
+   GITHUB_TOKEN=github_pat_xxx
+   GITHUB_REPO=owner/repo
+   ```
+   也可以临时用 PowerShell 环境变量（环境变量优先于 .env）。
+4. **启动**：`run_demo.bat` / `run_demo.py` 会自动读取 `.env`；真实模式下**不启动 mock GitHub**，
+   仍会启动本地被测 mock 服务（9000）。打开 `http://127.0.0.1:8000/changes`，
+   选择演示项目（接口要能在项目里匹配上），仓库填 `owner/repo`、PR 号填真实 PR → 读取变更。
+5. **写操作提醒**：只有点「批准并提交」并且服务端审批通过后才会在真实仓库创建 Issue（幂等）；
+   不批准不会写。想先只验证读 PR，不要点提交即可；测完建议撤销该 PAT。
+6. **只读验证（建议先做）**：
+   ```powershell
+   python eval\github_live_check.py 1   # 1 换为你的 PR 号；不传 PR 号则只验证仓库访问
+   ```
+   脚本不会创建/修改 Issue，也不会打印 token。
+7. **安全**：`GITHUB_TOKEN` 不进入前端、不写日志；本地 mock 测试覆盖了 403/404 等错误映射。
+   目前环境没有真实 token，**真实写入路径尚未在本机实测**；配置后可按上面步骤跑一次只读验证。
+
 ## 六、三种接入方式
 
 | 服务类型 | 做法 | 备注 |
@@ -163,11 +201,11 @@ GITHUB_REPO      可选：如 owner/repo
 
 ## 九、已知限制
 
-- 真实 GitHub 未接（只用 mock）；真实 token / webhook / 限流未验证。
+- 真实 GitHub 已支持通过 `USE_REAL_GITHUB=1` + PAT 接入；但本机没有真实 token，真实读写/write path 尚未实测（mock 覆盖 403/404/幂等）。
 - 端到端 11/11 是单次运行；多次测量的稳定性、LLM 费用计量尚未做。
 - 34 条归因基准与规则同源，不是独立人工标注；不能外推泛化准确率。
 - 图内状态仍用 InMemorySaver；重启只做了运行状态的中断标记，未做完整恢复演练。
-- 多 Agent 对照样本很小（每模式 3 轮、1 轮因 LLM 账户欠费降级），结论是“未观察到收益，不采用”，不是统计结论。
+- 多 Agent 对照每组仅 5 次（全部有效，复跑替代了此前因 LLM 账户欠费降级的那轮），结论是“未观察到 grounded 收益，不采用”，不是统计结论。
 - 手动上传 OpenAPI diff 入口未做（仅 PR 解析）。
 - 更多见 [docs/LIMITS.md](docs/LIMITS.md)、[docs/FAILURES.md](docs/FAILURES.md)。
 

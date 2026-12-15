@@ -52,7 +52,7 @@
 | 变更 run（干净库，PR #42） | 7 条用例，只覆盖变更接口（`GET /orders/{order_id}`、`POST /orders`）；见 e2e 场景 2 |
 | 已知缺陷 | 鉴权绕过被判 bug（R3_AUTH_BYPASS），拒绝用例问题被归为 case_error，缺路径参数被 blocked | 
 | 审批 → 创建 mock Issue | 未批准拒绝；批准后返回 `issue_url`；再次确认 `idempotent=true` |
-| 单/多 Agent 对照（真实模型） | 已执行 3 轮/模式；见 4.3 与 `docs/EXPERIMENTS.md`（有 1/3 轮因 LLM 账户欠费降级） |
+| 单/多 Agent 对照（真实模型） | 各 5 轮全部有效；completion/grounded 两者均 1.0；工具调用 5.4 vs 5.0；未见 grounded 收益 → 不采用为默认；见 4.3 |
 
 > 更早一次运行在含 LLM 生成用例的 pgv 数据上验证过：48 条用例/18 通过/30 失败，依赖链 `order_id=2` 来源 run_item 可追溯；该数据不是干净库默认集，仅作历史观察。
 
@@ -81,34 +81,34 @@
 
 | 指标 | 值 | 说明 |
 |---|---|---|
-| run 总数 / 状态 | 14：done 5、awaiting_confirm 9 | 全部已结束；不含运行中 |
+| run 总数 / 状态 | 34：done 15、awaiting_confirm 19 | 全部已结束；不含运行中 |
 | 任务完成率 | 1.0 | 按定义 done+awaiting_confirm / 已结束 run |
-| run 时长 P50 / P95 | 491.0ms / 520.7ms | 14 个已结束 run |
-| run_item 归因 | bug 9、case_error 9、precondition_failed 9；空 verdict 36 | 含 A/B 运行 |
-| 需复核率 | 0.5926（16/27） | 有 verdict 的 run_item |
+| run 时长 P50 / P95 | 486.0ms / 520.7ms | 34 个已结束 run |
+| run_item 归因 | bug 19、case_error 19、precondition_failed 19；空 verdict 76 | 含 A/B 运行 |
+| 需复核率 | 0.6316（36/57） | 有 verdict 的 run_item |
 | 人工改判率 | 0.0（0 次人工改判） | failed/blocked 的 run_item；尚未人工复核，不能当“规则无误报” |
 | 变更接口覆盖率（change #1） | 0.6667（2/3） | POST /refunds 未在项目导入 |
-| agent 模式 | 3 run / 15 次工具调用（5.0 次/run） | 来自 A/B |
-| multi 模式 | 4 run / 18 次工具调用（4.5 次/run） | 候选实验模式 |
+| agent 模式 | 8 run / 42 次工具调用（5.25 次/run） | 含 A/B 与早期调试 run |
+| multi 模式 | 9 run / 43 次工具调用（4.78 次/run） | 候选实验模式 |
 | 外部写入 | 1 created / 2 approvals | 审批后创建，幂等 |
 
 > 人工改判数 0；脚本分母口径见 `eval/metrics_report.py` 头部，表格中“率”只在小样本下有参考意义。
 
 ### 4.3 单 Agent vs 候选多 Agent 对照
 
-脚本 `python eval/agent_ab.py`（同模型、同任务、同预算、交替顺序，每模式 3 次）：
+脚本 `python eval/agent_ab.py`（同模型、同任务、同预算、交替顺序，每模式 5 次）：
 
 | 指标 | 单 Agent | 候选多 Agent |
 |---|---|---|
-| completion_rate | 0.667 | 0.667 |
-| grounded_rate | 0.667 | 0.667 |
+| completion_rate | 1.0 | 1.0 |
+| grounded_rate | 1.0 | 1.0 |
 | known_bug_draft_rate | 1.0 | 1.0 |
-| degraded_rate | 0.333 | 0.333 |
-| 平均 LLM 调用 | 4.667 | 4.333 |
-| 平均工具调用 | 5.0 | 3.667 |
-| 平均墙钟耗时 | 5.69s | 4.853s |
+| degraded_rate | 0.0 | 0.0 |
+| 平均 LLM 调用 | 6.0 | 6.0 |
+| 平均工具调用 | 5.4 | 5.0 |
+| 平均墙钟耗时 | 6.392s | 6.198s |
 
-第 3 轮两者都因 DashScope 返回 `400 overdue-payment` 降级，**有效样本只有每模式 2 次**。按预设规则（`grounded_rate` 未更高）**不采用多 Agent 为默认**。详细设置、逐次结果、局限见 `docs/EXPERIMENTS.md` 与 `eval/results/agent_ab.json`。
+5 轮/模式全部有效（首轮曾因 DashScope 欠费降级，账户恢复后用最新代码复跑 5 轮替代）。按预设规则（`grounded_rate` 未更高）**不采用多 Agent 为默认**。详细设置、逐次结果、局限见 `docs/EXPERIMENTS.md` 与 `eval/results/agent_ab.json`。
 
 ### 4.4 联调中发现并修复的真实问题
 
@@ -127,7 +127,7 @@
 - 多次重复测量下的变更覆盖率、人工改判率、P50/P95 波动；
 - LLM 费用计量（只有调用次数/工具次数/耗时）；
 - 34 条归因基准的独立人工复核（目前是规则同源构造）；
-- 多 Agent 对照样本很小，且遇到模型服务欠费；
+- 多 Agent 对照每组仅 5 次、任务只有 PR #42 一个场景；结论是“未观察到 grounded 收益，不采用”，不是统计显著性结论；
 - 手动上传 OpenAPI diff 入口未做。
 
 ## 6. 与旧口径的关系

@@ -44,7 +44,7 @@ mock GitHub(9100)、应用(8000) → 首次启动 bootstrap 自动建账号、�
    「批准并提交」→ 返回 `issue_url`；再次确认返回 `idempotent=true`，不重复创建（mock GitHub 在 9100）。
 5. **Agent 模式**：点「受限 Agent 跑回归」→ 观察 tool_calls 与 summary，`degraded=false` 表示模型正常；
    子 run 只覆盖变更接口（干净库 7 条）。`agent_mode=multi` 是候选多 Agent 对照，**未采用为默认**；
-   实测记录见 `docs/EXPERIMENTS.md`（3 轮/模式，其中 1 轮因 LLM 账户问题降级，未观察到 grounded 收益）。
+   实测记录见 `docs/EXPERIMENTS.md`（复跑 5 轮/模式，全部有效；completion/grounded 两者均 1.0，未观察到 grounded 收益）。
 6. **安全门禁**：另开终端 `python eval/security_eval.py` → 10/10（主机 allowlist、DELETE、危险路径、
    凭证隔离、脱敏、缺参数不发请求、未批准不写、幂等、预算、非法工具参数）。
 7. **评测复跑**（应用/模拟服务需在运行）：
@@ -54,6 +54,25 @@ python eval\e2e_eval.py       # 11 类场景，实测 11/11
 python eval\agent_ab.py       # 单/多 Agent 对照（需要模型 key）
 python eval\metrics_report.py # 从当前数据库汇总指标（单次快照）
 ```
+
+## 接真实 GitHub（可选）
+
+默认启动的是 mock GitHub（9100），不会访问真实 GitHub。要接真实 GitHub：
+
+1. 准备测试仓库 + PR（PR 最好改到文件名含 `openapi`/`swagger`/`api-doc`/`apispec` 的文件，并包含 `/path:` 与 `get/post` 等行）；
+2. GitHub 生成 fine-grained PAT：`Pull requests: Read` + `Issues: Read and write`（建议 `Contents: Read`）；
+3. 在项目 `.env` 加：
+   ```
+   USE_REAL_GITHUB=1
+   GITHUB_API_BASE=https://api.github.com
+   GITHUB_TOKEN=github_pat_xxx
+   GITHUB_REPO=owner/repo
+   ```
+4. 运行 `run_demo.bat` / `run_demo.py`。真实模式不启动 mock GitHub，但仍启动本地被测 mock（9000）；打开 `/changes`，仓库和 PR 填你的真实仓库/PR。
+5. 未点「批准并提交」不会真实写 Issue；只读测试不需要批准。撤销 PAT 即可停用。
+6. 可先跑只读连通性检查：`python eval\github_live_check.py [PR号]`（不会写 Issue，也不会打印 token）。
+
+注意：`GITHUB_TOKEN` 只放本机 `.env`；不要提交/发到聊天里。
 
 ## 2. 数据说明
 

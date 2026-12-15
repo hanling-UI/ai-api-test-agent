@@ -18,6 +18,11 @@ import time
 import urllib.request
 from pathlib import Path
 
+try:
+    from dotenv import load_dotenv
+except Exception:  # pragma: no cover
+    load_dotenv = None
+
 ROOT = Path(__file__).resolve().parent
 APP_PORT = int(os.environ.get("APP_PORT", "8000"))
 DB_PORT = int(os.environ.get("DEMO_DB_PORT", "5434"))
@@ -65,7 +70,16 @@ def load_llm_key(env: dict) -> bool:
 
 def main() -> int:
     os.chdir(ROOT)
-    for p in (APP_PORT, 9000, 9100):
+    # 读取本地 .env（环境变量优先）：用于 USE_REAL_GITHUB / GITHUB_* / OPENAI_* 等配置
+    if load_dotenv is not None:
+        load_dotenv(ROOT / ".env", override=False)
+    # 不在当前进程里保留系统代理，避免 .env 里的异常代理变量影响本地健康检查
+    for k in list(os.environ):
+        if k.lower() in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+            os.environ.pop(k, None)
+    real_github = os.environ.get("USE_REAL_GITHUB", "").strip().lower() in ("1", "true", "yes", "on")
+    ports = [APP_PORT, 9000] if real_github else [APP_PORT, 9000, 9100]
+    for p in ports:
         if port_in_use(p):
             print(f"端口 {p} 已被占用：请先停掉占用它的进程（PyCharm 里 Stop 上一次的运行）。")
             return 1
@@ -79,8 +93,19 @@ def main() -> int:
 
     env["DATABASE_URL"] = f"postgresql+psycopg://postgres:postgres@127.0.0.1:{DB_PORT}/postgres"
     env["TARGET_BASE_URL"] = "http://127.0.0.1:9000"
-    env["GITHUB_API_BASE"] = "http://127.0.0.1:9100"
-    env["GITHUB_REPO"] = "demo/demo-store"
+    if real_github:
+        if not env.get("GITHUB_TOKEN"):
+            print("USE_REAL_GITHUB=1 但缺少 GITHUB_TOKEN（请在 .env 或环境变量中设置）")
+            return 1
+        if not env.get("GITHUB_REPO"):
+            print("USE_REAL_GITHUB=1 但缺少 GITHUB_REPO（owner/repo）")
+            return 1
+        env.setdefault("GITHUB_API_BASE", "https://api.github.com")
+        print(f"真实 GitHub 模式：{env['GITHUB_API_BASE']} / {env['GITHUB_REPO']}（不会启动 mock GitHub）")
+    else:
+        env["GITHUB_API_BASE"] = "http://127.0.0.1:9100"
+        env["GITHUB_REPO"] = "demo/demo-store"
+        env["GITHUB_TOKEN"] = ""  # mock 模式不把真实 token 传给本地 mock（空串会回退到 mock-token）
     has_key = load_llm_key(env)
 
     if not port_in_use(DB_PORT):
@@ -93,10 +118,10 @@ def main() -> int:
     procs: list[subprocess.Popen] = []
     handles = []
     try:
-        for name, args in (
-            ("mock", ["-m", "uvicorn", "mock_server.main:app", "--host", "127.0.0.1", "--port", "9000"]),
-            ("mockgh", ["-m", "uvicorn", "mock_github.main:app", "--host", "127.0.0.1", "--port", "9100"]),
-        ):
+        svc_list = [("mock", ["-m", "uvicorn", "mock_server.main:app", "--host", "127.0.0.1", "--port", "9000"])]
+        if not real_github:
+            svc_list.append(("mockgh", ["-m", "uvicorn", "mock_github.main:app", "--host", "127.0.0.1", "--port", "9100"]))
+        for name, args in svc_list:
             out = open(ROOT / "logs" / f"{name}.out.log", "w", encoding="utf-8")
             err = open(ROOT / "logs" / f"{name}.err.log", "w", encoding="utf-8")
             handles += [out, err]
@@ -105,7 +130,7 @@ def main() -> int:
         if not wait_http("http://127.0.0.1:9000/health", 30):
             print("mock 被测服务未就绪，查看 logs/mock.err.log。")
             return 1
-        if not wait_http("http://127.0.0.1:9100/health", 30):
+        if not real_github and not wait_http("http://127.0.0.1:9100/health", 30):
             print("mock GitHub 未就绪，查看 logs/mockgh.err.log。")
             return 1
 
@@ -126,6 +151,7 @@ def main() -> int:
         print(f"  变更工作台    http://127.0.0.1:{APP_PORT}/changes")
         print("  账号          tester@demo.com / demo1234（管理员 admin@demo.com / demo1234）")
         print("  Agent 模式    " + ("已配置模型 key" if has_key else "未配置 OPENAI_API_KEY，会自动降级为流水线"))
+        print("  GitHub       " + (f"真实接口 {env['GITHUB_API_BASE']} / {env['GITHUB_REPO']}" if real_github else "mock 127.0.0.1:9100 / demo/demo-store"))
         print("  数据库        docker compose db（127.0.0.1:%d）" % DB_PORT)
         print("")
         print("保持这个运行窗口不关；点 PyCharm 的 Stop 或按 Ctrl+C 停止全部服务。")

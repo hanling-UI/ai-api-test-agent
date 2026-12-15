@@ -39,13 +39,13 @@
 
 - **模型可能给错参数/编造结论**：所有工具入参用 Pydantic 校验、项目作用域限制；写操作必须审批；模型总结只是解释，不改变规则 verdict。
 - **模型摘要可能误述归因**（实测出现过把 `case_error` 说成 bug 的建议）：以 `verdict`/`rule_hits` 为准，人工复核可改判；这条写入限制。
-- **LLM 服务故障/欠费**：A/B 实验第 3 轮两种模式都遇到 DashScope `400 Access denied / overdue-payment`，自动降级为流水线并标 `degraded=true`；因此该轮不能作为多 Agent 质量比较的有效样本（见 `docs/EXPERIMENTS.md`）。
+- **LLM 服务故障/欠费**：首轮 A/B 时第 3 轮两种模式都遇到 DashScope `400 Access denied / overdue-payment`，自动降级为流水线并标 `degraded=true`；账户恢复后用最新代码复跑 5 轮/模式，全部有效，复跑结果见 `docs/EXPERIMENTS.md`。
 
 ## 4. 仍未验证/残余风险
 
-- 真实 GitHub 未接（只用 mock），真实 token 权限/限流/webhook 未验证；
+- 真实 GitHub 已有配置入口（`USE_REAL_GITHUB=1`），但本机没有真实 token，真实读写/限流/权限尚未实测；
 - 端到端 11/11 是**单次运行**；多次运行的指标波动尚未统计；
 - 34 条归因基准与规则同源，只能作为口径回归，不能证明泛化准确率；
 - 跨进程重启后的状态恢复只做了"标记中断"，LangGraph 图内检查点仍是 InMemorySaver，没有完整恢复演练；
-- 多 Agent 对照样本很小（每模式 3 次，其中 1 次因 LLM 欠费降级），结论只能是"未观察到收益，故不采用"，不是统计显著性结论；
+- 多 Agent 对照样本仍小（每模式 5 次、单一 PR 场景）；复跑全部有效，结论是"未观察到 grounded 收益，故不采用"，不是统计显著性结论；
 - 手动上传 OpenAPI diff 入口未做（只支持 PR 解析）。
