@@ -1,36 +1,51 @@
 # 演示步骤（5–8 分钟）
 
-前置：Docker Desktop 已启动（本改造时未运行，以下步骤需在 Docker 可用后执行）。
+## 0. 一键启动（Windows，推荐）
 
-## 启动
+前置：Docker Desktop 已启动；系统 Python 已安装依赖（fastapi/uvicorn/sqlalchemy/psycopg/httpx）。
 
-```bash
+```powershell
 cd D:\项目\api-test-agent
-docker compose up -d --build          # Postgres(5434) + mock 被测服务(9000) + 应用(8000)
-python -m uvicorn mock_github.main:app --port 9100   # 另开终端：本地 mock GitHub（默认 GITHUB_API_BASE）
+.\run_demo.bat
 ```
 
-打开 `http://localhost:8000`，`admin@demo.com / demo1234`，项目选「示例商城 API」。
-新建/已有项目需要 `allowed_hosts` 含 `127.0.0.1`（迁移会为旧项目回填；新建项目自动填 base_url 主机）。
+脚本会：`docker compose up -d db`（Postgres，端口 5434，用户 postgres/postgres）→ 启动 mock(9000)、
+mock GitHub(9100)、应用(8000) → 首次启动 bootstrap 自动建账号、示例项目（16 个接口）、12 条确定性用例。
+**保持窗口不关**，按 Ctrl+C 停止全部服务。Agent 模式需要模型 key：脚本优先用环境变量，其次读取兄弟项目
+`gpt-researcher-hybrid-retrieval\.env` 里的 `OPENAI_API_KEY`；没有 key 也能演示（Agent 会降级为流水线）。
 
-## 演示脚本
+打开 `http://127.0.0.1:8000`，账号 `tester@demo.com` / `demo1234`（管理员 `admin@demo.com` / `demo1234`，只读 `viewer@demo.com` / `demo1234`）。
 
-1. **安全边界**：打开 `/changes`，把仓库改成 `http://127.0.0.1:9000`（或直接跑一条用例指向 `evil.example.com`），
-   执行/回归被拒，run item 为 `blocked`，`assert_detail.code=host_not_allowed`。对照 docs/EVAL.md 第 3 节 10 项检查。
-2. **变更解析**：在 `/changes` 填 `repo=demo/demo-store, PR #42` → 读取变更 → 看到 `POST /refunds`、`GET /orders/{order_id}` 的变更接口与风险等级。
-3. **回归**：点「流水线跑回归」→ 轮询 run；看每条 run_item 的状态/verdict/规则命中/证据；
-   触发预埋缺陷：`POST /users` 缺 name 返回 500 → 判 bug（证据 R2_5XX + 基线）；`GET /orders/{order_id}` 不带凭证 200 → 鉴权绕过。
-4. **人工改判**：对一条失败项点「标记测试数据问题」，run 详情出现 `manual_verdict=case_error`，自动 verdict 保留。
-5. **前置失败**：跑依赖链（seed 自带 `[依赖链] 创建订单 → 查询刚创建的订单`）；若创建失败，下游 `blocked`、`precondition_failed`，不发请求，`run.variables` 可追溯来源。
-6. **审批 + Issue**：对判 bug 的项点「申请提交 Issue」→ 页面展示目标（mock repo#runX/itemY）与正文预览 →
-   「批准并提交」→ 调 `create_issue` → 返回 issue_url；重复确认返回 `idempotent=true`，不重复创建。
-7. **Agent 模式**：点「受限 Agent 跑回归」→ 观察 tool_calls（load_openapi_spec / select_regression_cases /
-   run_regression / get_failure_evidence / draft_issue）与 summary；模型不可用时 `degraded=true` 自动降级为流水线。
+如果系统禁止运行 `.ps1`（执行策略），用 `.bat` 启动即可；直接跑脚本用
+`powershell -ExecutionPolicy Bypass -File .\run_demo.ps1`。
 
-## 自动化复跑（离线）
+> 备选：`docker compose up -d --build` 会构建容器版应用；本次验证用的是一键脚本（本地 Python + 容器数据库）。
 
-```bash
-python eval/agent_eval.py
-python eval/security_eval.py
-python -m pytest tests -q
+## 1. 演示脚本
+
+1. **变更定位**：打开 `http://127.0.0.1:8000/changes` → 仓库 `demo/demo-store`、PR `42` → 「读取变更」→
+   看到 3 个变更接口（`GET /orders/{order_id}`、`POST /orders`、`POST /refunds`）与风险等级 high。
+2. **回归 + 归因**：点「流水线跑回归」→ 看到每条 run_item 的状态/verdict/规则命中/证据：
+   - `[基线] 未带凭证读取订单应返回 401` → **bug**（R3_AUTH_BYPASS，鉴权绕过）；
+   - `[演示] 用例问题：用户ID为0仍期望200` → **case_error**（400 被当成期望 200）；
+   - `[演示] 缺少 order_id 的查询（应被 blocked）` → **precondition_failed**，`resp_status=0`，不发请求。
+   - 依赖链 `[依赖链] 创建订单 → 查询刚创建的订单` 通过，`run.variables` 里 `order_id` 有来源 run_item。
+3. **人工改判**：对一条失败项点「标记测试数据问题」→ `manual_verdict=case_error`，自动 verdict 保留。
+4. **审批 + Issue**：对判 bug 的项点「申请提交 Issue」→ 页面展示目标与正文预览（不会自动创建）→
+   「批准并提交」→ 返回 `issue_url`；再次确认返回 `idempotent=true`，不重复创建（mock GitHub 在 9100）。
+5. **Agent 模式**：点「受限 Agent 跑回归」→ 观察 tool_calls 与 summary，`degraded=false` 表示模型正常；
+   子 run 只覆盖变更接口（11 类场景里的选测范围）。
+6. **安全门禁**：另开终端 `python eval/security_eval.py` → 10/10（主机 allowlist、DELETE、危险路径、
+   凭证隔离、脱敏、缺参数不发请求、未批准不写、幂等、预算、非法工具参数）。
+7. **评测复跑**（应用/模拟服务需在运行）：
+
+```powershell
+python eval\e2e_eval.py       # 11 类场景，实测 11/11
+python eval\metrics_report.py # 从当前数据库汇总指标（单次快照）
 ```
+
+## 2. 数据说明
+
+- 演示数据全部是本地 mock（示例商城 + mock GitHub），**没有接真实 GitHub**；
+- 新鲜数据库的 12 条用例 = 4 条人工基线 + 6 条演示用例 + 2 条依赖链用例；不依赖模型生成也能演示；
+- 模型生成用例按钮需要 `OPENAI_API_KEY`（`.env` 或环境变量），失败时不影响执行/归因。

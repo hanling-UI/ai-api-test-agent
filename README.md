@@ -6,12 +6,14 @@
 
 **不提供公开演示实例**（调用大模型会产生费用，公开会被刷），请按下方「快速开始」在本地一键运行：
 
-```bash
-docker compose up -d --build     # 起数据库 + 被测 mock 服务 + 应用
-# 打开 http://localhost:8000
+```powershell
+cd D:\项目\api-test-agent
+.\run_demo.bat        # Docker 起 Postgres(5434)，本地起 mock(9000)/mock GitHub(9100)/应用(8000)，Ctrl+C 停止
+# 打开 http://127.0.0.1:8000 ；变更工作台 http://127.0.0.1:8000/changes
 ```
 
 演示账号：`admin@demo.com` / `tester@demo.com` / `viewer@demo.com`，密码均为 `demo1234`（首次启动自动创建）。
+首次启动会自动生成示例项目（16 接口、12 条确定性用例）。完整演示步骤见 [docs/DEMO.md](docs/DEMO.md)。
 
 ---
 

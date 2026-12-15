@@ -9,7 +9,7 @@ import os
 import httpx
 
 from .db import SessionLocal
-from .fixtures import GOLDEN_CASES
+from .fixtures import DEMO_CASES, GOLDEN_CASES
 from .models import Case, CaseDependency, Endpoint, Project, ProjectMember, User
 from .security import hash_password
 from .services.generator import fingerprint
@@ -74,7 +74,7 @@ def _ensure_endpoints(db, project: Project) -> int:
     if db.query(Endpoint).filter(Endpoint.project_id == project.id).count() > 0:
         return 0
     try:
-        with httpx.Client(timeout=6) as client:
+        with httpx.Client(timeout=6, trust_env=False) as client:
             spec = client.get(f"{TARGET_BASE_URL.rstrip('/')}/openapi.json").json()
     except Exception as exc:  # noqa: BLE001  被测服务还没起来就跳过
         logger.warning("初始化：拉取 OpenAPI 失败（%s），跳过接口导入", exc)
@@ -92,6 +92,26 @@ def _ensure_golden_cases(db, project: Project) -> int:
     by_key = {(e.method.upper(), e.path): e for e in endpoints}
     added = 0
     for item in GOLDEN_CASES:
+        ep = by_key.get((item["method"].upper(), item["path"]))
+        if ep is None:
+            continue
+        request = {**item["request"], "method": ep.method, "path": ep.path}
+        fp = fingerprint(ep, item["dimension"], request)
+        if db.query(Case).filter(Case.fingerprint == fp).first():
+            continue
+        db.add(Case(endpoint_id=ep.id, name=item["name"], dimension=item["dimension"],
+                    request=request, expect=item["expect"], source="manual", fingerprint=fp))
+        added += 1
+    db.commit()
+    return added
+
+
+def _ensure_demo_cases(db, project: Project) -> int:
+    """确定性演示用例（不依赖模型生成）；按指纹幂等。"""
+    endpoints = db.query(Endpoint).filter(Endpoint.project_id == project.id).all()
+    by_key = {(e.method.upper(), e.path): e for e in endpoints}
+    added = 0
+    for item in DEMO_CASES:
         ep = by_key.get((item["method"].upper(), item["path"]))
         if ep is None:
             continue
@@ -161,9 +181,10 @@ def bootstrap() -> None:
         project = _ensure_project(db, users["admin@demo.com"])
         n_ep = _ensure_endpoints(db, project)
         n_case = _ensure_golden_cases(db, project)
+        n_demo = _ensure_demo_cases(db, project)
         n_dep = _ensure_dependency_demo(db, project)
-        logger.info("初始化完成：项目=%s，新增接口 %s，新增基线用例 %s，依赖链 %s",
-                    project.name, n_ep, n_case, n_dep)
+        logger.info("初始化完成：项目=%s，新增接口 %s，新增基线用例 %s，演示用例 %s，依赖链 %s",
+                    project.name, n_ep, n_case, n_demo, n_dep)
     except Exception as exc:  # noqa: BLE001
         logger.warning("初始化跳过（%s）", exc)
     finally:

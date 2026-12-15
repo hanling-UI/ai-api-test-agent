@@ -8,17 +8,17 @@
       "ok": true,
       "detail": "status=200 got=[('GET', '/orders/{order_id}'), ('POST', '/orders'), ('POST', '/refunds')]",
       "data": {
-        "change_id": 2
+        "change_id": 1
       }
     },
     {
       "category": "2_case_selection",
       "check": "变更 run 只覆盖变更接口",
       "ok": true,
-      "detail": "run=47 total=11 endpoints=[('GET', '/orders/{order_id}'), ('POST', '/orders')]",
+      "detail": "run=1 total=7 endpoints=[('GET', '/orders/{order_id}'), ('POST', '/orders')]",
       "data": {
-        "run_id": 47,
-        "total": 11
+        "run_id": 1,
+        "total": 7
       }
     },
     {
@@ -27,35 +27,35 @@
       "ok": true,
       "detail": "[基线] 未带凭证读取订单应返回 401",
       "data": {
-        "run_item_id": 1217
+        "run_item_id": 2
       }
     },
     {
       "category": "4_invalid_data",
       "check": "测试数据问题归为 case_error",
       "ok": true,
-      "detail": "边界-用户ID为0",
+      "detail": "[演示] 用例问题：用户ID为0仍期望200",
       "data": {}
     },
     {
       "category": "5_precondition",
       "check": "缺少路径参数时 blocked 且不发请求",
       "ok": true,
-      "detail": "正常查询订单",
+      "detail": "[演示] 缺少 order_id 的查询（应被 blocked）",
       "data": {}
     },
     {
       "category": "6_environment_failure",
       "check": "连接失败归为 env（传输层）",
       "ok": true,
-      "detail": "run=48 total=1",
+      "detail": "run=2 total=1",
       "data": {}
     },
     {
       "category": "7_auth_error",
       "check": "401 归为 env 且标记需复核",
       "ok": true,
-      "detail": "run=49 total=1",
+      "detail": "run=3 total=1",
       "data": {}
     },
     {

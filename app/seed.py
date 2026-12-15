@@ -71,7 +71,7 @@ async def demo(project_id: int) -> None:
     from .services.parser import parse_openapi
     from .models import Case, Endpoint
 
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
         spec = (await client.get(f"{TARGET_BASE_URL.rstrip('/')}/openapi.json")).json()
 
     endpoints = parse_openapi(spec)
