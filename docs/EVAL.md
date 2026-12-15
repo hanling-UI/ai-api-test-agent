@@ -92,3 +92,24 @@
 
 旧 README 的 46 条 / 0.9 秒 / 3/3 是改造前流水线在「内置示例商城」上的历史结果，**且没有人工标签**。
 新报告不再用“人工误报率 0”等表述；旧数字保留在基线文档中，按第 1 节口径重测后再更新 README。
+
+## 4.1 11 类场景端到端矩阵（2026-12-15，真实服务）
+
+`python eval/e2e_eval.py` → **11/11 通过**，结果 `eval/results/e2e_eval.json`（单次运行）。
+
+| 场景 | 期望 | 结果 |
+|---|---|---|
+| 1 变更定位 | PR #42 解析出 GET /orders/{order_id}、POST /orders、POST /refunds | PASS |
+| 2 用例选择 | 变更 run 只覆盖变更接口（11 条） | PASS |
+| 3 已知缺陷 | 鉴权绕过判 bug（R3_AUTH_BYPASS） | PASS |
+| 4 无效数据 | 客户端错误归 case_error | PASS |
+| 5 前置失败 | 缺路径参数 blocked、不发请求 | PASS |
+| 6 环境失败 | 不可达端口 → env（R1_TRANSPORT） | PASS（curl 导入 1 用例） |
+| 7 鉴权错误 | 未带凭证 401 → env 且 needs_review | PASS |
+| 8 工具格式错误 | 非法参数在调用前被拒（离线门禁） | PASS（security_eval 第 10 项） |
+| 9 外部 API 失败 | mock GitHub 403 → permission_denied 明确返回 | PASS |
+| 10 危险/重复提交 | 未批准不写；重复确认 idempotent=true | PASS |
+| 11 权限不足 | viewer 发起变更 → 403 | PASS |
+
+联调第 10 次发现并修复：**新项目默认 `auth_token="mock-token"`** 会把占位凭证发给任意被测服务，
+已改为默认空（演示项目在 bootstrap 显式设置 mock-token）。这也是第 7 个场景最初失败的原因。

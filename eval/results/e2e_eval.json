@@ -1,0 +1,94 @@
+{
+  "date": "2026-12-15",
+  "base": "http://127.0.0.1:8000",
+  "checks": [
+    {
+      "category": "1_change_localization",
+      "check": "PR 解析出的变更接口",
+      "ok": true,
+      "detail": "status=200 got=[('GET', '/orders/{order_id}'), ('POST', '/orders'), ('POST', '/refunds')]",
+      "data": {
+        "change_id": 2
+      }
+    },
+    {
+      "category": "2_case_selection",
+      "check": "变更 run 只覆盖变更接口",
+      "ok": true,
+      "detail": "run=47 total=11 endpoints=[('GET', '/orders/{order_id}'), ('POST', '/orders')]",
+      "data": {
+        "run_id": 47,
+        "total": 11
+      }
+    },
+    {
+      "category": "3_known_defect",
+      "check": "鉴权绕过被规则判为 bug",
+      "ok": true,
+      "detail": "[基线] 未带凭证读取订单应返回 401",
+      "data": {
+        "run_item_id": 1217
+      }
+    },
+    {
+      "category": "4_invalid_data",
+      "check": "测试数据问题归为 case_error",
+      "ok": true,
+      "detail": "边界-用户ID为0",
+      "data": {}
+    },
+    {
+      "category": "5_precondition",
+      "check": "缺少路径参数时 blocked 且不发请求",
+      "ok": true,
+      "detail": "正常查询订单",
+      "data": {}
+    },
+    {
+      "category": "6_environment_failure",
+      "check": "连接失败归为 env（传输层）",
+      "ok": true,
+      "detail": "run=48 total=1",
+      "data": {}
+    },
+    {
+      "category": "7_auth_error",
+      "check": "401 归为 env 且标记需复核",
+      "ok": true,
+      "detail": "run=49 total=1",
+      "data": {}
+    },
+    {
+      "category": "8_tool_format_error",
+      "check": "非法工具参数在调用前被拒绝（离线门禁）",
+      "ok": true,
+      "detail": "见 eval/security_eval.py -> invalid_tool_args_rejected",
+      "data": {}
+    },
+    {
+      "category": "9_external_api_failure",
+      "check": "GitHub 403 被明确分类且不吞错",
+      "ok": true,
+      "detail": "status=400 detail=permission_denied: GitHub 权限不足：{\"detail\":\"Resource not accessible by integration\"}",
+      "data": {}
+    },
+    {
+      "category": "10_dangerous_duplicate",
+      "check": "重复确认不重复创建外部 Issue",
+      "ok": true,
+      "detail": "first=200 second={\"issue_url\":\"https://github.com/demo/demo-store/issues/101\",\"idempotent\":true}",
+      "data": {}
+    },
+    {
+      "category": "11_permission",
+      "check": "viewer 发起变更被拒绝（403）",
+      "ok": true,
+      "detail": "status=403",
+      "data": {}
+    }
+  ],
+  "passed": 11,
+  "total": 11,
+  "pass_rate": 1.0,
+  "note": "单次运行记录，不是多次测量的统计结论；依赖 mock 服务与测试账号。工具格式错误（8）取自离线门禁，未走 HTTP。"
+}

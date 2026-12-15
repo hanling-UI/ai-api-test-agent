@@ -47,7 +47,7 @@ def _ensure_project(db, admin: User) -> Project:
         from .services.safety import host_of
 
         project = Project(name="示例商城 API", base_url=TARGET_BASE_URL,
-                          env="test", owner_id=admin.id,
+                          env="test", auth_token="mock-token", owner_id=admin.id,
                           allowed_hosts=[host_of(TARGET_BASE_URL)],
                           allowed_methods=["GET", "POST", "PUT", "PATCH"])
         db.add(project)

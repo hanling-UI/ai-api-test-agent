@@ -30,7 +30,7 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(120))
     base_url: Mapped[str] = mapped_column(String(300), default="http://127.0.0.1:9000")
     env: Mapped[str] = mapped_column(String(20), default="test")  # test / prod
-    auth_token: Mapped[str] = mapped_column(String(200), default="mock-token")
+    auth_token: Mapped[str] = mapped_column(String(200), default="")
     custom_headers: Mapped[dict] = mapped_column(JSON, default=dict)
     # 安全边界：目标主机 allowlist / 允许的方法 / 危险路径规则 / 是否允许危险动作
     allowed_hosts: Mapped[list] = mapped_column(JSON, default=list)

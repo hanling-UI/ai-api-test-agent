@@ -56,10 +56,11 @@ docker compose up -d --build     # 起数据库 + 被测 mock 服务 + 应用
 ```bash
 python eval/agent_eval.py      # 固定归因基准 34 条（规则一致性回归，非泛化准确率）
 python eval/security_eval.py   # 安全/Harness 门禁 10 项
+python eval/e2e_eval.py        # 11 类场景端到端（需先启动 app/mock/mock_github/Postgres）
 python -m pytest tests -q      # 44 项单测
 ```
 
-**结论限制**：34 条基准由规则同源构造，只证明口径与不漂移，不证明对未知输入的准确率；端到端指标待 Docker+Postgres 环境就绪后按 docs/EVAL.md 第 1 节口径重测。
+**结论限制**：34 条基准由规则同源构造，只证明口径与不漂移，不证明对未知输入的准确率；端到端 11/11 是**单次运行记录**（2026-12-15，本地 Docker），不是多次测量的统计结论，详见 docs/EVAL.md。
 
 ---
 

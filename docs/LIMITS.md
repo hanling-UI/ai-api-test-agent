@@ -12,11 +12,12 @@
 
 ## 未完成 / 未验证（不得在 README/简历声称）
 
-1. **端到端评测**：Docker/Postgres 当时未运行；变更覆盖率、任务完成率、延迟、人工改判率未测；
-2. **受限 Agent 循环的真实模型运行**：代码已实现并用 no-key 降级路径设计，但未跑过真实 tool-calling 会话；
+0. **已补做端到端**：Docker/Postgres 启动后，`eval/e2e_eval.py` 11 类场景 11/11 通过（单次运行记录，见 docs/EVAL.md 第 4.1 节）；
+   但**多次重复测量**下的变更覆盖率、任务完成率、人工改判率、P50/P95 延迟仍未统计；
+2. **受限 Agent 循环**：已用真实 qwen-flash 跑通（6 次工具调用、degraded=false、子 run 只覆盖变更接口）；但尚未做多次稳定性/成本统计；
 3. **单/多 Agent 对照**：未执行，决定是不采用多 Agent（docs/EXPERIMENTS.md）；
 4. **真实 GitHub**：仅 mock；未配置真实 token/仓库 webhook；
-5. **状态恢复**：已把 run 状态与会话检测从 InMemorySaver 迁移到 DB 并在启动时标记中断，但 LangGraph 图内状态仍用 InMemorySaver（作为流程内状态）；
+5. **状态恢复**：run 状态在 DB 维护、启动时标记中断；LangGraph 图内检查点仍用 InMemorySaver（进程重启后图内中间态依赖 DB 状态重建，未做完整恢复演练）；
 6. **真实变更上传**：仅 PR 解析；手动上传 OpenAPI 的 diff 入口未做；
 7. **审批目标细化**：审批绑定 run+item+内容哈希；更细的“issue 正文预览一致性”已包含在 payload 哈希中。
 
@@ -25,4 +26,5 @@
 - 401/403 归为 env 但标 needs_review：避免把权限缺陷误判为环境；
 - 仅耗时断言失败判 uncertain 而非 bug；
 - 用例请求头中的认证字段被丢弃并记录（不能通过用例覆盖凭证）；
-- 旧 run_items 无证据字段时，证据列表为空（兼容旧的已跑数据）。
+- 旧 run_items 无证据字段时，证据列表为空（兼容旧的已跑数据）；
+- 新项目 `auth_token` 默认改为空（避免把 mock-token 发给真实服务），演示项目由 bootstrap 显式设置。
