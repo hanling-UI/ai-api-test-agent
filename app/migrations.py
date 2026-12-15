@@ -98,4 +98,18 @@ def run_migrations(engine: Engine) -> list[str]:
     except Exception as exc:  # noqa: BLE001  迁移回填失败不应阻塞启动
         logger.warning("allowed_hosts 回填失败：%s", exc)
 
+    # 列宽扩展（Postgres）：tool_calls.level 从 VARCHAR(10) 放宽到 VARCHAR(30)
+    # 这是端到端联调发现的真实问题：write_external 长度 14 会触发 StringDataRightTruncation。
+    try:
+        if engine.dialect.name == "postgresql" and "tool_calls" in tables:
+            cols = {c["name"]: c for c in inspect(engine).get_columns("tool_calls")}
+            col = cols.get("level")
+            length = getattr(col["type"], "length", None) if col is not None else None
+            if length is not None and length < 30:
+                with engine.begin() as conn:
+                    conn.execute(text("ALTER TABLE tool_calls ALTER COLUMN level TYPE VARCHAR(30)"))
+                applied.append("tool_calls.level→VARCHAR(30)")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("tool_calls.level 扩宽失败：%s", exc)
+
     return applied

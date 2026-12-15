@@ -50,7 +50,7 @@ async def run_tool_agent(run_id: int, actor_id: int,
         messages = [
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": (
-                f"项目：{project.name}（base_url={project.base_url}），run_id={run.id}。"
+                f"项目：{project.name}（base_url={project.base_url}），project_id={project.id}，run_id={run.id}。调用需要 project_id 的工具时传 {project.id}。"
                 f"预算：最多 {budget['max_tool_calls']} 次工具调用、{budget['max_llm_calls']} 次模型调用、"
                 f"{budget['max_seconds']} 秒。\n"
                 "任务：用工具了解接口与用例 → 跑一次只读回归 → 读取失败证据 → 为判为 bug 的项生成缺陷草稿 → 总结。"
@@ -58,6 +58,7 @@ async def run_tool_agent(run_id: int, actor_id: int,
         ]
         steps = 0
         final = ""
+        call_cache: dict[str, str] = {}
         try:
             for _ in range(int(max_steps or budget["max_llm_calls"])):
                 steps += 1
@@ -75,12 +76,17 @@ async def run_tool_agent(run_id: int, actor_id: int,
                             args = json.loads(tc.function.arguments or "{}")
                         except Exception:  # noqa: BLE001
                             args = {}
-                        try:
-                            result = await execute_tool(db, run, user, name, args)
-                            payload = json.dumps(result, ensure_ascii=False, default=str)[:4000]
-                        except harness.HarnessError as exc:
-                            payload = json.dumps({"error": exc.code, "message": exc.message},
-                                                 ensure_ascii=False)
+                        key = name + ":" + json.dumps(args, ensure_ascii=False, sort_keys=True)
+                        if key in call_cache:
+                            payload = call_cache[key]
+                        else:
+                            try:
+                                result = await execute_tool(db, run, user, name, args)
+                                payload = json.dumps(result, ensure_ascii=False, default=str)[:4000]
+                            except harness.HarnessError as exc:
+                                payload = json.dumps({"error": exc.code, "message": exc.message},
+                                                     ensure_ascii=False)
+                            call_cache[key] = payload
                         messages.append({"role": "tool", "tool_call_id": tc.id, "content": payload})
                     continue
                 final = msg.content or ""

@@ -337,7 +337,7 @@ async def execute_run(
                 status="resolved" if ok else "missing",
             ))
 
-    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=TIMEOUT, follow_redirects=True, trust_env=False) as client:
 
         async def run_case(case: Case) -> None:
             # 依赖解析：上游必须已成功执行，且能提取到变量

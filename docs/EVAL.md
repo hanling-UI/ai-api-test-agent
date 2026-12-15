@@ -58,15 +58,37 @@
 单元测试：`python -m pytest tests -q` → **44 passed**（2026-12-15，本机，SQLite 内存库）。
 覆盖：安全边界、依赖与变量注入、预算/审批/幂等、分层归因、PR diff 解析。
 
-## 4. 待执行的端到端评测（需要 Docker + Postgres + mock 服务）
+## 4. 端到端实测（2026-12-15，Docker/pgvector + 本地 mock + mock GitHub + 应用）
 
-Docker 在本次改造时未运行（见 `docs/BASELINE.md`），以下项**尚未测量**，因此不得在 README/简历写数字：
+环境：`pgv` 容器（Postgres 5433）+ `mock_server`（9000）+ `mock_github`（9100）+ 应用（8000），数据为「示例商城 API」。
+**注意**：以下是单次运行记录，不是统计意义上的性能/质量结论；样本与时间点都写明。
 
-- 变更覆盖率、任务完成率、端到端延迟 P50/P95、单任务工具调用次数、人工改判率；
-- 6 类场景 × 多条的完整链路（`eval/` 中待补 `e2e_*` 脚本）；
-- 单 Agent 与多 Agent 同条件对照（见 `docs/EXPERIMENTS.md`，当前决定：不采用多 Agent，因为无证据证明收益）。
+| 链路 | 结果 |
+|---|---|
+| `eval/smoke.py`（登录→跑批→归因→草稿→确认→权限） | **全部通过**；run 26：48 用例 / 18 通过 / 30 失败（含 4 个 blocked） |
+| 跨接口依赖链（创建订单 → 提取 `order_id` → 查询） | 通过；`run_variables` 记录 `order_id=2`，来源 run_item 可追溯 |
+| PR #42 → 变更接口 | 解析出 3 个接口（GET `/orders/{order_id}`、POST `/refunds`、POST `/orders`），风险 high |
+| 变更 run（流水线，run 28） | 11 用例 / 4 通过 / 7 失败：1 bug（鉴权绕过）、2 case_error、4 个 `blocked`（生成用例缺路径参数，未发请求） |
+| 审批 → 创建 Issue | 未批准时拒绝；批准后 `create_issue` 返回 `issue_url`；**再次确认返回 `idempotent=true`，不重复创建** |
+| 受限 Agent（真实 qwen-flash tool-calling，run 33/35） | 6 次工具调用全部成功（load_openapi_spec → select_regression_cases → run_regression → get_run_status → get_failure_evidence → draft_issue），`degraded=false`；子 run 36 只覆盖变更接口（11 用例） |
 
-## 5. 与旧口径的关系
+### 联调中发现并修复的真实问题（都有记录，不是“一次通过”）
+
+1. **环境代理导致 httpx 崩溃**：`httpx.AsyncClient()` 读取到损坏的代理变量 → 所有客户端加 `trust_env=False`；
+2. **bootstrap 依赖链未提交**：`_ensure_dependency_demo` 漏 `db.commit()` → 重启后依赖用例消失，已修；
+3. **`tool_calls.level` 只有 VARCHAR(10)**：`write_external`（14 字符）触发 `StringDataRightTruncation` → 放宽到 30 并加幂等迁移；
+4. **模型会猜 `project_id`**（真实返回 123，外键失败）→ 工具参数改为可选并默认当前 run 项目，越界显式拒绝；会话异常先 rollback 再写 trace；
+5. **外部写先发生、本地后回滚**会造成重复创建 → 改为先持久化 `pending` 意图再调外部，成功后记 URL；状态未知的 pending 拒绝自动重试；
+6. **diff 解析漏字段级变更**：只扫 `+` 行时，已有接口内新增字段不会被识别 → 路径/方法从上下文行识别、出现 `+` 行即记录该接口。
+
+## 5. 仍未测量 / 未做
+
+- 任务的**变更覆盖率、任务完成率、人工改判率、P50/P95 延迟分布**：没有做多次重复测量，不能给稳定数字；
+- 6 类场景 × 多条的完整矩阵（`eval/fixtures/` 目前是归因单元基准 + 安全门禁，不是端到端任务集）；
+- 单 Agent 与多 Agent 同条件对照：未执行（决定不采用多 Agent，见 `docs/EXPERIMENTS.md`）；
+- 真实 GitHub：仅 mock。
+
+## 6. 与旧口径的关系
 
 旧 README 的 46 条 / 0.9 秒 / 3/3 是改造前流水线在「内置示例商城」上的历史结果，**且没有人工标签**。
-新报告不再用“人工误报率 0”等表述；旧数字保留在基线文档中，待端到端评测按第 1 节口径重测后再更新 README。
+新报告不再用“人工误报率 0”等表述；旧数字保留在基线文档中，按第 1 节口径重测后再更新 README。

@@ -172,7 +172,7 @@ async def probe_docs(payload: ProbeIn, user: User = Depends(current_user)):
     """
     base = payload.base_url.rstrip("/")
     tried = []
-    async with httpx.AsyncClient(timeout=8, follow_redirects=True) as client:
+    async with httpx.AsyncClient(timeout=8, follow_redirects=True, trust_env=False) as client:
         for path in ("/openapi.json", "/v3/api-docs", "/swagger.json",
                      "/apispec_1.json", "/api-docs", "/docs/openapi.json"):
             url = base + path
@@ -353,7 +353,7 @@ async def import_spec(pid: int, payload: ImportIn, user: User = Depends(current_
 
         last_err = None
         try:
-            async with httpx.AsyncClient(timeout=15) as client:
+            async with httpx.AsyncClient(timeout=15, trust_env=False) as client:
                 for cand in candidates:
                     try:
                         resp = await client.get(cand, headers=fetch_headers)
@@ -499,7 +499,7 @@ async def project_login(pid: int, payload: LoginIn, user: User = Depends(current
     url = payload.login_url or f"{project.base_url.rstrip('/')}/login"
 
     try:
-        async with httpx.AsyncClient(timeout=15, follow_redirects=False) as client:
+        async with httpx.AsyncClient(timeout=15, follow_redirects=False, trust_env=False) as client:
             resp = await client.post(url, data={payload.password_field: payload.password})
     except httpx.ConnectError:
         raise HTTPException(400, f"连不上 {url}，确认被测服务已启动")

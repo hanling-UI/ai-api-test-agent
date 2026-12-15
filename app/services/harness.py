@@ -177,7 +177,7 @@ def claim_external_write(db, run_id: int, system: str, kind: str, target: str,
     key = f"{run_id}:{system}:{ch[:16]}"
     row = M.ExternalWrite(
         run_id=run_id, system=system, kind=kind, target=target[:300],
-        content_hash=ch, idempotency_key=key, status="created",
+        content_hash=ch, idempotency_key=key, status="pending",
     )
     db.add(row)
     try:

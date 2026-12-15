@@ -25,13 +25,13 @@ class LoadOpenApiIn(BaseModel):
 
 
 class SelectCasesIn(BaseModel):
-    project_id: int
+    project_id: int | None = None
     limit: int = Field(default=20, ge=1, le=100)
     only_read_only: bool = False
 
 
 class RunRegressionIn(BaseModel):
-    project_id: int
+    project_id: int | None = None
     case_ids: list[int] | None = None
     max_cases: int = Field(default=50, ge=1, le=200)
 
@@ -69,15 +69,20 @@ class GetPrChangesIn(BaseModel):
 
 async def _load_openapi(db: Session, user: User, run: Run, a: LoadOpenApiIn) -> dict:
     pid = a.project_id or run.project_id
+    if pid != run.project_id:
+        raise harness.HarnessError("out_of_scope", "工具参数 project_id 与当前 run 不属于同一项目")
     eps = db.query(Endpoint).filter(Endpoint.project_id == pid).all()
     return {"project_id": pid, "endpoints": len(eps),
             "sample": [{"method": e.method, "path": e.path} for e in eps[:10]]}
 
 
 async def _select_cases(db: Session, user: User, run: Run, a: SelectCasesIn) -> dict:
+    if a.project_id is not None and a.project_id != run.project_id:
+        raise harness.HarnessError("out_of_scope", "工具参数 project_id 与当前 run 不属于同一项目")
+    pid = a.project_id or run.project_id
     q = (db.query(Case, Endpoint)
          .join(Endpoint, Endpoint.id == Case.endpoint_id)
-         .filter(Endpoint.project_id == a.project_id, Case.enabled.is_(True)))
+         .filter(Endpoint.project_id == pid, Case.enabled.is_(True)))
     rows = q.order_by(Case.id).all()
     if a.only_read_only:
         rows = [(c, e) for c, e in rows if e.method.upper() in ("GET", "HEAD")]
@@ -90,8 +95,11 @@ async def _select_cases(db: Session, user: User, run: Run, a: SelectCasesIn) -> 
 async def _run_regression(db: Session, user: User, run: Run, a: RunRegressionIn) -> dict:
     from ..services import pipeline
 
-    sub = Run(project_id=a.project_id, status="pending", created_by=user.id,
-              agent_mode="tool", commit_sha=run.commit_sha or "")
+    if a.project_id is not None and a.project_id != run.project_id:
+        raise harness.HarnessError("out_of_scope", "工具参数 project_id 与当前 run 不属于同一项目")
+    sub = Run(project_id=a.project_id or run.project_id, status="pending", created_by=user.id,
+              agent_mode="tool", commit_sha=run.commit_sha or "",
+              change_id=getattr(run, "change_id", None))
     db.add(sub)
     db.commit()
     stats = await pipeline.execute_and_analyze(sub.id, user.id)
@@ -188,14 +196,23 @@ async def _create_issue(db: Session, user: User, run: Run, a: CreateIssueIn) -> 
         db, target_run.id, "github", "issue", target, payload)
     if not created and row.external_url:
         return {"issue_url": row.external_url, "idempotent": True}
+    if not created and not row.external_url and row.status == "pending":
+        raise harness.HarnessError(
+            "external_write_pending",
+            "上一次外部写入结果未知（可能已创建但未记录 URL）。为避免重复创建，请先人工确认，不要自动重试",
+        )
+    # 先持久化「意图」再调用外部写，避免外部已执行但本地回滚导致重复创建
+    row.status = "pending"
+    db.commit()
     try:
         result = await github.create_issue(repo, payload["title"], payload["body"])
     except github.GitHubError as exc:
         row.status = "failed"
-        db.flush()
+        db.commit()
         raise harness.HarnessError(exc.code, exc.message) from exc
     row.external_url = str(result.get("html_url") or "")
-    db.flush()
+    row.status = "created"
+    db.commit()
     return {"issue_url": row.external_url, "number": result.get("number"),
             "idempotent": False}
 
@@ -282,6 +299,7 @@ async def execute_tool(db: Session, run: Run, user: User, name: str, args: dict[
     try:
         result = await spec.fn(db, user, run, parsed)
     except harness.HarnessError as exc:
+        db.rollback()
         harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=False,
                               error_type=exc.code,
                               duration_ms=int((time.perf_counter() - t0) * 1000),
@@ -289,6 +307,7 @@ async def execute_tool(db: Session, run: Run, user: User, name: str, args: dict[
         db.commit()
         raise
     except Exception as exc:  # noqa: BLE001
+        db.rollback()
         harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=False,
                               error_type=type(exc).__name__,
                               duration_ms=int((time.perf_counter() - t0) * 1000),

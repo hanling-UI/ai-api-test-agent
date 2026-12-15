@@ -165,7 +165,7 @@ class ToolCall(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
     tool_name: Mapped[str] = mapped_column(String(80))
-    level: Mapped[str] = mapped_column(String(10), default="read")  # read/write
+    level: Mapped[str] = mapped_column(String(30), default="read")  # read/execute/write_draft/write_external
     args_masked: Mapped[dict] = mapped_column(JSON, default=dict)
     result_summary: Mapped[str] = mapped_column(Text, default="")
     ok: Mapped[bool] = mapped_column(Boolean, default=True)

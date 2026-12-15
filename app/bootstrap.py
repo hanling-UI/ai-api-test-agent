@@ -150,6 +150,7 @@ def _ensure_dependency_demo(db, project: Project) -> int:
         db.add(CaseDependency(case_id=query_case.id, source_case_id=create_case.id,
                               var_name="order_id", json_path="$.id"))
         created += 1
+    db.commit()
     return created
 
 
