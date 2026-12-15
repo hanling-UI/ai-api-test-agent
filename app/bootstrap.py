@@ -10,7 +10,7 @@ import httpx
 
 from .db import SessionLocal
 from .fixtures import GOLDEN_CASES
-from .models import Case, Endpoint, Project, ProjectMember, User
+from .models import Case, CaseDependency, Endpoint, Project, ProjectMember, User
 from .security import hash_password
 from .services.generator import fingerprint
 from .services.parser import parse_openapi
@@ -44,10 +44,18 @@ def _ensure_users(db) -> dict:
 def _ensure_project(db, admin: User) -> Project:
     project = db.query(Project).filter(Project.name == "示例商城 API").first()
     if project is None:
+        from .services.safety import host_of
+
         project = Project(name="示例商城 API", base_url=TARGET_BASE_URL,
-                          env="test", owner_id=admin.id)
+                          env="test", owner_id=admin.id,
+                          allowed_hosts=[host_of(TARGET_BASE_URL)],
+                          allowed_methods=["GET", "POST", "PUT", "PATCH"])
         db.add(project)
         db.flush()
+    elif not project.allowed_hosts:
+        from .services.safety import host_of
+
+        project.allowed_hosts = [host_of(project.base_url)]
     roles = {"admin@demo.com": "admin", "tester@demo.com": "tester", "viewer@demo.com": "viewer"}
     for email, role in roles.items():
         user = db.query(User).filter(User.email == email).first()
@@ -98,6 +106,53 @@ def _ensure_golden_cases(db, project: Project) -> int:
     return added
 
 
+def _ensure_dependency_demo(db, project: Project) -> int:
+    """演示用的跨步骤依赖链：POST /orders 创建 → 提取 $.id → GET /orders/{order_id}。
+
+    幂等：按用例名称判断是否已存在。
+    """
+    endpoints = db.query(Endpoint).filter(Endpoint.project_id == project.id).all()
+    by_key = {(e.method.upper(), e.path): e for e in endpoints}
+    create_ep = by_key.get(("POST", "/orders"))
+    get_ep = by_key.get(("GET", "/orders/{order_id}"))
+    if create_ep is None or get_ep is None:
+        return 0
+
+    created = 0
+    name_create = "[依赖链] 创建订单（提取 id 供后续查询）"
+    name_query = "[依赖链] 查询刚创建的订单"
+    create_case = db.query(Case).filter(Case.name == name_create).first()
+    if create_case is None:
+        req = {"method": "POST", "path": "/orders", "params": {},
+               "json": {"user_id": 1, "amount": 99.0}, "headers": {}, "auth_bypass": False}
+        fp = fingerprint(create_ep, "dependency", req)
+        create_case = Case(endpoint_id=create_ep.id, name=name_create, dimension="dependency",
+                           request=req, expect={"status": 200, "json_has": {"id": None}},
+                           source="manual", fingerprint=fp)
+        db.add(create_case)
+        db.flush()
+        created += 1
+    query_case = db.query(Case).filter(Case.name == name_query).first()
+    if query_case is None:
+        req = {"method": "GET", "path": "/orders/{order_id}", "params": {},
+               "json": {}, "headers": {}, "auth_bypass": False}
+        fp = fingerprint(get_ep, "dependency", req)
+        query_case = Case(endpoint_id=get_ep.id, name=name_query, dimension="dependency",
+                          request=req, expect={"status": 200}, source="manual", fingerprint=fp)
+        db.add(query_case)
+        db.flush()
+        created += 1
+    dep = db.query(CaseDependency).filter(
+        CaseDependency.case_id == query_case.id,
+        CaseDependency.source_case_id == create_case.id,
+    ).first()
+    if dep is None:
+        db.add(CaseDependency(case_id=query_case.id, source_case_id=create_case.id,
+                              var_name="order_id", json_path="$.id"))
+        created += 1
+    return created
+
+
 def bootstrap() -> None:
     db = SessionLocal()
     try:
@@ -105,8 +160,9 @@ def bootstrap() -> None:
         project = _ensure_project(db, users["admin@demo.com"])
         n_ep = _ensure_endpoints(db, project)
         n_case = _ensure_golden_cases(db, project)
-        logger.info("初始化完成：项目=%s，新增接口 %s，新增基线用例 %s",
-                    project.name, n_ep, n_case)
+        n_dep = _ensure_dependency_demo(db, project)
+        logger.info("初始化完成：项目=%s，新增接口 %s，新增基线用例 %s，依赖链 %s",
+                    project.name, n_ep, n_case, n_dep)
     except Exception as exc:  # noqa: BLE001
         logger.warning("初始化跳过（%s）", exc)
     finally:

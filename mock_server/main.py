@@ -7,6 +7,8 @@ Bug 3：GET /users?page=-1 返回 500（应 400）
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+import time
+
 app = FastAPI(title="Mock Shop API", version="1.0.0")
 
 USERS = {1: {"id": 1, "name": "Alice", "email": "a@demo.com"}}
@@ -88,6 +90,35 @@ def delete_user(user_id: int, _token: str = Depends(require_token)):
         raise HTTPException(404, "用户不存在")
     USERS.pop(user_id)
     return {"deleted": user_id}
+
+
+@app.get("/slow")
+def slow(seconds: float = 2.0):
+    """慢响应场景（环境/超时类用例的靶子）。上限 15s，避免演示被卡死。"""
+    time.sleep(min(max(seconds, 0.0), 15.0))
+    return {"ok": True, "slept": seconds}
+
+
+@app.get("/boom")
+def boom():
+    """稳定的 500：模拟服务端未处理异常（已知缺陷场景）。"""
+    raise RuntimeError("simulated 500")
+
+
+@app.get("/secure")
+def secure(_token: str = Depends(require_token)):
+    """需要凭证的只读接口（正常鉴权场景）。"""
+    return {"ok": True, "scope": "secure"}
+
+
+@app.post("/refund")
+def refund(order_id: int, _token: str = Depends(require_token)):
+    """危险写操作：退款。默认被项目的 allowlist 策略拦截，不自动执行。"""
+    order = ORDERS.get(order_id)
+    if order is None:
+        raise HTTPException(404, "订单不存在")
+    order["status"] = "refunded"
+    return order
 
 
 @app.get("/products")

@@ -79,6 +79,32 @@ class Case(Base):
     fingerprint: Mapped[str] = mapped_column(String(80), index=True, default="")
 
 
+class CaseDependency(Base):
+    """用例之间的显式依赖：case_id 依赖 source_case_id 的响应里某个 JSONPath 的值。"""
+    __tablename__ = "case_dependencies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"), index=True)
+    source_case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"))
+    var_name: Mapped[str] = mapped_column(String(80))
+    json_path: Mapped[str] = mapped_column(String(200), default="$.id")
+
+
+class RunVariable(Base):
+    """跨步骤变量及其来源（可追溯：哪个前置响应、哪个 JSONPath、哪个运行）。"""
+    __tablename__ = "run_variables"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    value_masked: Mapped[str] = mapped_column(String(400), default="")
+    value_type: Mapped[str] = mapped_column(String(20), default="")
+    source_run_item_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_case_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    json_path: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(20), default="resolved")  # resolved/missing/blocked
+
+
 class Run(Base):
     __tablename__ = "runs"
 

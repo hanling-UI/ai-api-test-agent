@@ -53,7 +53,7 @@ async def triage_phase(run_id: int) -> dict:
             db.query(RunItem, Case, Endpoint)
             .join(Case, Case.id == RunItem.case_id)
             .join(Endpoint, Endpoint.id == Case.endpoint_id)
-            .filter(RunItem.run_id == run_id, RunItem.status != "passed")
+            .filter(RunItem.run_id == run_id, RunItem.status.in_(("failed", "error")))
             .all()
         )
         payload = [
@@ -83,10 +83,14 @@ async def triage_phase(run_id: int) -> dict:
             if v["verdict"] == "bug":
                 bugs += 1
         db.commit()
+        blocked = db.query(RunItem).filter(
+            RunItem.run_id == run_id, RunItem.status == "blocked"
+        ).count()
         return {
             "bugs": bugs,
             "case_errors": sum(1 for v in verdicts if v["verdict"] == "case_error"),
             "env": sum(1 for v in verdicts if v["verdict"] == "env"),
+            "precondition_failed": blocked,
         }
     finally:
         db.close()

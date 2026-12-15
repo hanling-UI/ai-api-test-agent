@@ -15,7 +15,8 @@ from .config import OPENAI_API_KEY
 from .db import SessionLocal, get_db
 from .graph import resume_run, start_run
 from .models import (
-    AuditLog, Case, Endpoint, Issue, Project, ProjectMember, Run, RunItem, User,
+    AuditLog, Case, CaseDependency, Endpoint, Issue, Project, ProjectMember, Run, RunItem,
+    RunVariable, User,
 )
 from .security import (
     create_token, current_user, project_role, require_role, verify_password,
@@ -634,6 +635,78 @@ def patch_case(cid: int, payload: CasePatch, user: User = Depends(current_user),
     return {"ok": True}
 
 
+class DependencyIn(BaseModel):
+    source_case_id: int
+    var_name: str
+    json_path: str = "$.id"
+
+
+@router.get("/cases/{cid}/dependencies")
+def list_case_dependencies(cid: int, user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    case = db.get(Case, cid)
+    if case is None:
+        raise HTTPException(404, "用例不存在")
+    ep = db.get(Endpoint, case.endpoint_id)
+    require_role(db, user, ep.project_id, "viewer")
+    rows = db.query(CaseDependency).filter(CaseDependency.case_id == cid).all()
+    return [
+        {"id": d.id, "case_id": d.case_id, "source_case_id": d.source_case_id,
+         "var_name": d.var_name, "json_path": d.json_path}
+        for d in rows
+    ]
+
+
+@router.post("/cases/{cid}/dependencies")
+def add_case_dependency(cid: int, payload: DependencyIn,
+                        user: User = Depends(current_user),
+                        db: Session = Depends(get_db)):
+    """给用例增加一个前置依赖：从 source_case 的响应按 JSONPath 取值注入变量。"""
+    case = db.get(Case, cid)
+    if case is None:
+        raise HTTPException(404, "用例不存在")
+    ep = db.get(Endpoint, case.endpoint_id)
+    require_role(db, user, ep.project_id, "tester")
+    source = db.get(Case, payload.source_case_id)
+    if source is None:
+        raise HTTPException(404, "前置用例不存在")
+    src_ep = db.get(Endpoint, source.endpoint_id)
+    if src_ep is None or src_ep.project_id != ep.project_id:
+        raise HTTPException(400, "前置用例必须属于同一项目")
+    if payload.source_case_id == cid:
+        raise HTTPException(400, "用例不能依赖自己")
+    exists = db.query(CaseDependency).filter(
+        CaseDependency.case_id == cid,
+        CaseDependency.source_case_id == payload.source_case_id,
+        CaseDependency.var_name == payload.var_name,
+    ).first()
+    if exists:
+        raise HTTPException(400, "同样的依赖已存在")
+    dep = CaseDependency(case_id=cid, source_case_id=payload.source_case_id,
+                         var_name=payload.var_name.strip()[:80],
+                         json_path=(payload.json_path or "$.id")[:200])
+    db.add(dep)
+    audit(db, user.id, "case.dependency.add", f"case={cid}",
+          f"source={payload.source_case_id} var={payload.var_name} path={payload.json_path}")
+    db.commit()
+    return {"id": dep.id}
+
+
+@router.delete("/case-dependencies/{dep_id}")
+def delete_case_dependency(dep_id: int, user: User = Depends(current_user),
+                           db: Session = Depends(get_db)):
+    dep = db.get(CaseDependency, dep_id)
+    if dep is None:
+        raise HTTPException(404, "依赖不存在")
+    case = db.get(Case, dep.case_id)
+    ep = db.get(Endpoint, case.endpoint_id)
+    require_role(db, user, ep.project_id, "tester")
+    db.delete(dep)
+    audit(db, user.id, "case.dependency.delete", f"dep={dep_id}")
+    db.commit()
+    return {"ok": True}
+
+
 class GenerateIn(BaseModel):
     endpoint_ids: list[int] | None = None
     only_missing: bool = True
@@ -741,9 +814,16 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
         .order_by(RunItem.status.desc(), RunItem.id)
         .all()
     )
+    variables = db.query(RunVariable).filter(RunVariable.run_id == rid).all()
     return {
         "id": run.id, "status": run.status, "total": run.total,
         "passed": run.passed, "failed": run.failed, "duration_ms": run.duration_ms,
+        "variables": [
+            {"name": v.name, "value": v.value_masked, "type": v.value_type,
+             "source_run_item_id": v.source_run_item_id, "json_path": v.json_path,
+             "status": v.status}
+            for v in variables
+        ],
         "items": [
             {
                 "id": item.id, "status": item.status, "case_name": case.name,
