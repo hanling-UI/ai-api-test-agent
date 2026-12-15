@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>API 变更回归工作台</title>
+  <link rel="stylesheet" href="/assets/style.v3.css?b=__BUILD__">
+  <style>
+    .wb { max-width: 1180px; margin: 18px auto; padding: 0 16px; }
+    .wb-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+    .wb-card { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 14px; margin: 10px 0; background: #fff; }
+    .wb-card h3 { margin: 0 0 8px; font-size: 14px; }
+    .wb-item { border: 1px solid #eef0f3; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+    .wb-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; margin-right: 6px; }
+    .b-bug { background: #fee2e2; color: #b91c1c; }
+    .b-case { background: #e0f2fe; color: #0369a1; }
+    .b-env { background: #fef3c7; color: #92400e; }
+    .b-pre { background: #ede9fe; color: #5b21b6; }
+    .b-unc { background: #f3f4f6; color: #374151; }
+    .b-ok { background: #dcfce7; color: #166534; }
+    .wb-small { font-size: 12px; color: #6b7280; }
+    .wb pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; background: #f8fafc; padding: 8px; border-radius: 6px; }
+    .wb-actions { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+    input, select { padding: 6px 8px; border: 1px solid #d1d5db; border-radius: 6px; }
+  </style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo">AI</span><span class="brand-text">API 变更回归工作台</span></div>
+  <nav class="topnav"><a href="/" class="btn-ghost">← 返回测试台</a></nav>
+</header>
+
+<main class="wb">
+  <div id="msg" class="wb-small"></div>
+
+  <div class="wb-card">
+    <h3>1. 输入来源（GitHub PR / mock）</h3>
+    <div class="wb-row">
+      <label>项目 <select id="projectSelect"></select></label>
+      <label>仓库 <input id="repo" value="demo/demo-store" size="22"></label>
+      <label>PR # <input id="pr" value="42" size="4"></label>
+      <button id="btnChange" class="btn">读取变更</button>
+    </div>
+    <div id="changeInfo" class="wb-small">尚未读取变更</div>
+  </div>
+
+  <div class="wb-card">
+    <h3>2. 变更接口</h3>
+    <div id="changeEndpoints" class="wb-small">—</div>
+  </div>
+
+  <div class="wb-card">
+    <h3>3. 回归任务</h3>
+    <div class="wb-row">
+      <button id="btnRunPipeline" class="btn">流水线跑回归</button>
+      <button id="btnRunAgent" class="btn-ghost">受限 Agent 跑回归</button>
+      <span id="runStatus" class="wb-small"></span>
+    </div>
+    <div id="runSummary" class="wb-small"></div>
+  </div>
+
+  <div class="wb-card">
+    <h3>4. 失败详情 / 证据 / 人工操作</h3>
+    <div id="items" class="wb-small">—</div>
+  </div>
+
+  <div class="wb-card">
+    <h3>已生成缺陷草稿</h3>
+    <div id="issues" class="wb-small">—</div>
+  </div>
+</main>
+
+<script>window.__BUILD__="__BUILD__";</script>
+<script src="/assets/changes.js?b=__BUILD__"></script>
+</body>
+</html>

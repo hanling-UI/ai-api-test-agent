@@ -79,6 +79,11 @@ def login_page():
     return render_page("login.html")
 
 
+@app.get("/changes", include_in_schema=False)
+def changes_page():
+    return render_page("changes.html")
+
+
 @app.get("/health")
 def health():
     """带上数据库状态，出问题一眼看出是应用还是数据库。"""
