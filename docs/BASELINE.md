@@ -1,16 +1,16 @@
-# 改造前基线（BEFORE）
+# 基线版本（BEFORE）
 
 日期：2026-12-15
-分支保护记录：改造前的未提交改动已提交到 `wip/pre-upgrade-20261215`，改造在 `feat/engineering-upgrade` 上进行。
+分支保护记录：早期未提交改动已保存到 `wip/pre-upgrade-20261215`，开发在 `feat/engineering-upgrade` 上进行。
 
 ## 1. 仓库状态
 
 | 项 | 值 |
 |---|---|
 | 仓库 | `D:\项目\api-test-agent` |
-| 改造前 main HEAD | `8e1a197` |
-| 保护分支 commit | `763c851`（wip: 保护改造前现有改动（2026-12-15）） |
-| 改造分支 | `feat/engineering-upgrade` |
+| 基线 main HEAD | `8e1a197` |
+| 保护分支 commit | `763c851` |
+| 开发分支 | `feat/engineering-upgrade` |
 | 未提交改动 | 0（已在保护分支保存） |
 
 保护分支包含的既有改动：README、app/api.py、eval/make_doc_project.py、eval/make_resumes.py、
@@ -38,7 +38,7 @@ python -m pytest tests/test_hybrid_retrieval.py -q   (副项目)
 => 12 passed
 ```
 
-## 4. 现有对外宣称（来自 README，改造前状态，需按新口径重测）
+## 4. 既有对外宣称（来自旧 README，需按新口径重测）
 
 | 项目 | 用例数 | 通过 | 失败 | 已知缺陷检出 | 人工误报率 | 说明 |
 |---|---|---|---|---|---|---|
@@ -47,7 +47,7 @@ python -m pytest tests/test_hybrid_retrieval.py -q   (副项目)
 
 **基线口径注意**：以上数字没有人工标签，不能计算“误报率”；新评测必须建立带标签的固定基准。
 
-## 5. 改造前已知缺陷（本计划的直接输入）
+## 5. 基线已知缺陷（本计划的直接输入）
 
 1. `app/services/executor.py::_fill_path` 把缺失路径参数静默填 `1`，制造假 404 与错误归因；
 2. 无项目级域名 allowlist，接口导入后即可打任意 URL；

@@ -1,6 +1,6 @@
 """安全/Harness 门禁自检（离线，SQLite 内存库，不需网络/Postgres）。
 
-每项检查对应改造方案里的一个验收点；输出 JSON 写入 eval/results/security_eval.json。
+每项检查对应一个验收点；输出 JSON 写入 eval/results/security_eval.json。
 """
 from __future__ import annotations
 

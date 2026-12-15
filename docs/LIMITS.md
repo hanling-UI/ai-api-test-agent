@@ -8,7 +8,7 @@
 - 分层证据归因（传输/前置/HTTP断言/历史基线/不确定）、人工改判保留自动结论；
 - GitHub：PR 读取 + diff 解析（含字段级变化）；mock 测试 + 真实私有仓库联调（PR #1 读取、审批后创建 Issue #3，见 `eval/results/github_live.json`）；
 - 评测：34 条归因基准、10 项安全门禁、11 类端到端（单次 11/11）、指标快照、单/多 Agent 对照（小样本，已执行）；
-- 交付物：架构图/流程图已按改造后重画（`docs/images/`）；`docs/FAILURES.md`、`docs/ARCHITECTURE.md`、`docs/EVAL.md`、`docs/SCHEMA.md`、`docs/DEMO.md`、`docs/EXPERIMENTS.md` 已更新；
+- 交付物：架构图/流程图已更新（`docs/diagrams/`）；`docs/FAILURES.md`、`docs/ARCHITECTURE.md`、`docs/EVAL.md`、`docs/SCHEMA.md`、`docs/DEMO.md`、`docs/EXPERIMENTS.md` 已更新；
 - 自动化：`python -m pytest tests eval/test_metrics.py -q` → 44 passed。
 
 ## 仍未验证 / 未做（不得在 README/简历声称）

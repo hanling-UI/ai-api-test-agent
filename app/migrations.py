@@ -1,4 +1,4 @@
-"""轻量幂等迁移：仓库没有 Alembic，改造期间用可重复执行的 DDL 补列。
+"""轻量幂等迁移：仓库没有 Alembic，用可重复执行的 DDL 补列。
 
 只在列不存在时执行 ALTER TABLE；不修改/删除已有数据。启动时自动跑一次。
 旧数据兼容：projects.allowed_hosts 为空时回填 base_url 的主机，

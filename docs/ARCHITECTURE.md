@@ -1,11 +1,11 @@
-# 架构与流程（改造后）
+# 架构与流程
 
 日期：2026-12-15　分支：`feat/engineering-upgrade`
 
-> 图已按改造后的实现重画（不是改造前的旧图）：
+> 图表：
 >
-> - 架构图：[docs/images/architecture.png](images/architecture.png)
-> - 端到端流程图：[docs/images/flow.png](images/flow.png)
+> - 架构图：[docs/diagrams/architecture.png](diagrams/architecture.png)
+> - 端到端流程图：[docs/diagrams/flow.png](diagrams/flow.png)
 >
 > 两图覆盖：PR/变更触发、绑定 commit 的回归、依赖与变量来源、安全边界、受限 Agent 工具层、Harness、分层证据归因、人工审批/幂等与评测门禁。
 
