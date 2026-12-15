@@ -32,6 +32,11 @@ class Project(Base):
     env: Mapped[str] = mapped_column(String(20), default="test")  # test / prod
     auth_token: Mapped[str] = mapped_column(String(200), default="mock-token")
     custom_headers: Mapped[dict] = mapped_column(JSON, default=dict)
+    # 安全边界：目标主机 allowlist / 允许的方法 / 危险路径规则 / 是否允许危险动作
+    allowed_hosts: Mapped[list] = mapped_column(JSON, default=list)
+    allowed_methods: Mapped[list] = mapped_column(JSON, default=list)
+    dangerous_paths: Mapped[list] = mapped_column(JSON, default=list)
+    allow_dangerous: Mapped[bool] = mapped_column(Boolean, default=False)
     owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 

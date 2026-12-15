@@ -38,7 +38,7 @@ async def execute_phase(run_id: int) -> dict:
         run = db.get(Run, run_id)
         project = db.get(Project, run.project_id)
         started = time.perf_counter()
-        await execute_run(db, run, project.base_url, project.auth_token or "", project.custom_headers or {})
+        await execute_run(db, run, project, project.auth_token or "", project.custom_headers or {})
         run.duration_ms = int((time.perf_counter() - started) * 1000)
         db.commit()
         return {"total": run.total, "passed": run.passed, "failed": run.failed}

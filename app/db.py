@@ -39,6 +39,9 @@ def init_db() -> None:
 
     try:
         Base.metadata.create_all(bind=engine)
+        from .migrations import run_migrations
+
+        run_migrations(engine)
         logger.info("数据库就绪：%s", DATABASE_URL.split("@")[-1])
     except Exception as exc:  # noqa: BLE001
         # 不阻塞启动：页面能打开，接口会返回明确错误，比"卡住"好排查

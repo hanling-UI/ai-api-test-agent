@@ -152,6 +152,10 @@ class ProjectIn(BaseModel):
     name: str
     base_url: str = "http://127.0.0.1:9000"
     env: str = "test"
+    allowed_hosts: list[str] | None = None
+    allowed_methods: list[str] | None = None
+    dangerous_paths: list[str] | None = None
+    allow_dangerous: bool = False
 
 
 class ProbeIn(BaseModel):
@@ -189,8 +193,15 @@ def create_project(payload: ProjectIn, user: User = Depends(current_user),
                    db: Session = Depends(get_db)):
     if not getattr(user, "is_system_admin", False):
         raise HTTPException(403, "只有系统管理员能创建项目；请让管理员把你加进项目后再做测试")
+    from .services.safety import host_of
+
+    hosts = payload.allowed_hosts or ([host_of(payload.base_url)] if host_of(payload.base_url) else [])
     project = Project(name=payload.name[:110], base_url=payload.base_url,
                       env=payload.env if payload.env in ("test", "prod") else "test",
+                      allowed_hosts=[h.lower() for h in hosts if h],
+                      allowed_methods=[m.upper() for m in (payload.allowed_methods or [])],
+                      dangerous_paths=payload.dangerous_paths or [],
+                      allow_dangerous=payload.allow_dangerous,
                       owner_id=user.id)
     db.add(project)
     db.flush()
@@ -206,6 +217,10 @@ class ProjectPatch(BaseModel):
     env: str | None = None
     custom_headers: dict | None = None
     auth_token: str | None = None
+    allowed_hosts: list[str] | None = None
+    allowed_methods: list[str] | None = None
+    dangerous_paths: list[str] | None = None
+    allow_dangerous: bool | None = None
 
 
 @router.patch("/projects/{pid}")
@@ -226,6 +241,14 @@ def patch_project(pid: int, payload: ProjectPatch, user: User = Depends(current_
         project.custom_headers = payload.custom_headers
     if payload.auth_token is not None:
         project.auth_token = payload.auth_token
+    if payload.allowed_hosts is not None:
+        project.allowed_hosts = [h.strip().lower() for h in payload.allowed_hosts if h.strip()]
+    if payload.allowed_methods is not None:
+        project.allowed_methods = [m.strip().upper() for m in payload.allowed_methods if m.strip()]
+    if payload.dangerous_paths is not None:
+        project.dangerous_paths = [p for p in payload.dangerous_paths if p]
+    if payload.allow_dangerous is not None:
+        project.allow_dangerous = payload.allow_dangerous
     audit(db, user.id, "project.update", f"project={pid}", f"base_url={project.base_url}")
     db.commit()
     return {"id": project.id, "name": project.name, "base_url": project.base_url, "env": project.env}
@@ -267,6 +290,10 @@ def get_project(pid: int, user: User = Depends(current_user),
     return {
         "id": project.id, "name": project.name, "base_url": project.base_url,
         "env": project.env, "role": role,
+        "allowed_hosts": project.allowed_hosts or [],
+        "allowed_methods": project.allowed_methods or [],
+        "dangerous_paths": project.dangerous_paths or [],
+        "allow_dangerous": bool(project.allow_dangerous),
     }
 
 

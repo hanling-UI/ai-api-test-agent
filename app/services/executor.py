@@ -1,25 +1,41 @@
-"""执行引擎：并发跑用例、断言、记录 trace。"""
+"""执行引擎：并发跑用例、断言、记录 trace。
+
+改造点（阶段 A/B）：
+- 发送前做安全校验：目标主机 allowlist、方法策略、危险动作、凭证隔离；
+- 用例提供的认证类请求头不会被采纳（凭证只能来自项目配置）；
+- 落库的请求/响应/trace 全部经过 safety.sanitize；
+- 路径参数不再静默填 1：缺失即阻断（status=blocked，verdict=precondition_failed），不发请求。
+"""
 import asyncio
-import json
+import re
 import time
 
 import httpx
 from sqlalchemy.orm import Session
 
 from ..models import Case, Endpoint, Run, RunItem
+from . import safety
 
 CONCURRENCY = 5
 TIMEOUT = 10.0
 
 
-def _fill_path(path: str, params: dict) -> str:
-    """把 /users/{id} 里的占位符替换掉（取 params 里的值，缺省用 1）。"""
-    for key in list(params.keys()):
-        path = path.replace("{" + key + "}", str(params[key]))
-    # 没给值的占位符统一填 1，避免请求 404 让用例失效
-    import re
+def _extract_path_params(path: str) -> list[str]:
+    return re.findall(r"\{([^}]+)\}", path or "")
 
-    return re.sub(r"\{[^}]+\}", "1", path)
+
+def _fill_path(path: str, params: dict) -> tuple[str, list[str]]:
+    """只替换 params 里真实提供的占位符，返回 (路径, 缺失的参数名列表)。
+
+    不再把缺失的占位符静默填成 1（那会制造假 404 和错误归因）。
+    """
+    missing = []
+    for key in _extract_path_params(path):
+        if key not in params:
+            missing.append(key)
+            continue
+        path = path.replace("{" + key + "}", str(params[key]))
+    return path, missing
 
 
 def _assert(resp: httpx.Response, expect: dict, elapsed_ms: int) -> tuple[bool, dict]:
@@ -64,17 +80,64 @@ def _assert(resp: httpx.Response, expect: dict, elapsed_ms: int) -> tuple[bool, 
     return bool(detail["ok"]), detail
 
 
-async def _run_one(client: httpx.AsyncClient, base_url: str, case: Case,
-                   default_token: str, extra_headers: dict | None = None):
+def _blocked_result(case: Case, method: str, url: str, code: str, message: str) -> dict:
+    """安全检查 / 前置依赖未满足：不发请求、不算服务缺陷。"""
+    return {
+        "case_id": case.id,
+        "status": "blocked",
+        "request": {
+            "method": method,
+            "url": safety.sanitize_text(url),
+            "params": None,
+            "json": {},
+            "headers": {},
+        },
+        "resp_status": 0,
+        "resp_body": "",
+        "elapsed_ms": 0,
+        "assert_detail": {
+            "ok": False,
+            "checks": [{"name": "precondition", "ok": False, "code": code, "reason": message}],
+            "blocked": True,
+            "code": code,
+        },
+    }
+
+
+async def _run_one(
+    client: httpx.AsyncClient,
+    project,
+    base_url: str,
+    case: Case,
+    default_token: str,
+    extra_headers: dict | None = None,
+    run_vars: dict | None = None,
+) -> dict:
     req = case.request or {}
     method = (req.get("method") or "GET").upper()
-    path = _fill_path(req.get("path") or "/", req.get("params") or {})
+    params = dict(req.get("params") or {})
+    if run_vars:
+        for name, val in run_vars.items():
+            params.setdefault(name, val)
+
+    path, missing = _fill_path(req.get("path") or "/", params)
+    if missing:
+        return _blocked_result(
+            case, method, f"{base_url}{path}", "missing_path_params",
+            f"路径参数缺失：{missing}（不发送请求，不记为接口缺陷）",
+        )
     url = base_url.rstrip("/") + path
 
+    try:
+        safety.assert_safe_request(project, method, url)
+    except safety.SafetyError as exc:
+        return _blocked_result(case, method, url, exc.code, exc.message)
+
     headers = dict(extra_headers or {})
-    headers.update(req.get("headers") or {})
     # case 里带 auth_bypass=true 表示“故意不带凭证”，用于鉴权绕过测试
     bypass = bool(req.get("auth_bypass"))
+    case_headers, dropped = safety.filter_override_headers(req.get("headers") or {})
+    headers.update(case_headers)
     if default_token and not bypass and "authorization" not in {k.lower() for k in headers}:
         headers["Authorization"] = f"Bearer {default_token}"
 
@@ -84,7 +147,7 @@ async def _run_one(client: httpx.AsyncClient, base_url: str, case: Case,
         resp = await client.request(
             method,
             url,
-            params=req.get("params") or None,
+            params=params or None,
             json=body if method in {"POST", "PUT", "PATCH"} and body else None,
             headers=headers,
         )
@@ -93,9 +156,16 @@ async def _run_one(client: httpx.AsyncClient, base_url: str, case: Case,
         return {
             "case_id": case.id,
             "status": "passed" if ok else "failed",
-            "request": {"method": method, "url": url, "params": req.get("params"), "json": body},
+            "request": {
+                "method": method,
+                "url": safety.sanitize_text(url),
+                "params": safety.sanitize_obj(params) if params else None,
+                "json": safety.sanitize_obj(body),
+                "headers": safety.sanitize_headers(headers),
+                "dropped_override_headers": dropped,
+            },
             "resp_status": resp.status_code,
-            "resp_body": resp.text[:4000],
+            "resp_body": safety.sanitize_text(resp.text[:4000]),
             "elapsed_ms": elapsed,
             "assert_detail": detail,
         }
@@ -104,16 +174,21 @@ async def _run_one(client: httpx.AsyncClient, base_url: str, case: Case,
         return {
             "case_id": case.id,
             "status": "error",
-            "request": {"method": method, "url": url, "params": req.get("params"), "json": body},
+            "request": {
+                "method": method,
+                "url": safety.sanitize_text(url),
+                "params": safety.sanitize_obj(params) if params else None,
+                "json": safety.sanitize_obj(body),
+            },
             "resp_status": 0,
-            "resp_body": f"{type(exc).__name__}: {exc}",
+            "resp_body": safety.sanitize_text(f"{type(exc).__name__}: {exc}"),
             "elapsed_ms": elapsed,
             "assert_detail": {"ok": False, "checks": [{"name": "request", "ok": False}]},
         }
 
 
 async def execute_run(
-    db: Session, run: Run, project_base_url: str, default_token: str = "",
+    db: Session, run: Run, project, default_token: str = "",
     extra_headers: dict | None = None,
 ) -> list[dict]:
     """执行 run 关联项目的所有启用用例，写入 run_items，返回结果列表。"""
@@ -133,8 +208,10 @@ async def execute_run(
 
         async def worker(case: Case):
             async with sem:
-                res = await _run_one(client, project_base_url, case, default_token, extra_headers)
-                results.append(res)
+                results.append(
+                    await _run_one(client, project, project.base_url, case,
+                                   default_token, extra_headers)
+                )
 
         await asyncio.gather(*(worker(c) for c in cases))
 

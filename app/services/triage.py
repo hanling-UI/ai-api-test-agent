@@ -3,6 +3,7 @@
 策略：**规则优先**（确定性、可解释），模型只负责把原因写成人话。
 这样即使模型抽风，分类也不会跑偏——面试可以讲这个取舍。
 """
+from . import safety
 from .llm import chat_json
 
 SEVERITY = {"bug": "high", "case_error": "low", "env": "medium"}
@@ -45,7 +46,7 @@ async def triage_failures(items: list[dict]) -> list[dict]:
                 "api": f'{it["method"]} {it["path"]}',
                 "expect": it["want_status"],
                 "actual": it["got_status"],
-                "body": (it["resp_body"] or "")[:200],
+                "body": safety.sanitize_text((it["resp_body"] or "")[:200]),
             }
             for o, it in zip(out, items)
         ]
