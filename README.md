@@ -34,61 +34,72 @@ cd D:\项目\api-test-agent
 
 ![核心流程](docs/images/flow.png)
 
----
+图反映改造后的流程：**PR/变更触发 → 变更解析（含字段级 diff）→ 绑定 commit 的变更 run → 安全执行与跨接口依赖 → 分层证据归因 → 人工复核/改判 → 缺陷草稿 → 服务端审批 → 幂等外部写入**。
 
 ## 三、架构
 
 ![架构](docs/images/architecture.png)
 
-**为什么图只管决策**：批量执行是并发任务，塞进图里状态会爆炸；图负责「分支、循环、中断等人确认」。
+- 默认是**确定性流水线**（导入/变更 → 用例 → 执行 → 分层归因 → 草稿）；Agent 工具循环是可选模式（`agent_mode=agent`），候选多 Agent（`agent_mode=multi`）作为对照实验，**未采用为默认**；
+- 工具层 8 个工具，全部 Pydantic 入参校验；Harness 在服务端强制主机 allowlist、方法策略、危险路径、参数校验、预算、审批（内容哈希、一次性）、外部写幂等、trace、启动恢复与脱敏；
+- 详细组件职责、运行模式与安全控制点见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
----
+## 四、评测（2026-12-15 实测；口径见 docs/EVAL.md）
 
-## 四、评测（改造后的口径见 docs/EVAL.md）
-
-> 改造中（分支 feat/engineering-upgrade）：以下旧数字是改造前的历史基线，**没有人工标签**；
-> 新口径、样本、环境与限制见 [docs/EVAL.md](docs/EVAL.md)，基线见 [docs/BASELINE.md](docs/BASELINE.md)。
-
-| 被测对象（历史基线） | 用例数 | 通过 | 失败 | 已知缺陷检出 | 人工误报率 | 结论 |
-|---|---|---|---|---|---|---|
-| 内置示例商城（预埋 3 个缺陷） | 46 | 23 | 23 | **3/3** | 未记录 | 三个已知缺陷均有对应请求签名并被规则判为 bug；人工复核标签未结构化保存 |
-| gpt-researcher（本人真实项目，22 接口） | 41 | 11 | 30 | 0 个规则判定 bug | 未记录 | 失败均为 404（用例使用虚构 ID），未观察到服务端缺陷 |
-
-当前可离线复现的改造后评测（2026-12-15，本机）：
+| 检查 | 结果 |
+|---|---|
+| 34 条归因基准（规则一致性回归，非泛化准确率） | 归因准确率 100%、缺陷召回 100%、误报 0%、需复核率 20.6% |
+| 10 项安全/Harness 门禁 | 10/10 |
+| 11 类端到端（干净库） | 11/11（单次运行；变更 run 7 条，只覆盖变更接口） |
+| 单元测试 | `python -m pytest tests eval/test_metrics.py -q` → 44 passed |
+| 单/多 Agent 对照 | 各 3 轮；第 3 轮因 DashScope 账户问题降级；completion/grounded 两者均 0.667，**未观察到多 Agent 收益，不采用为默认** |
+| 指标快照（当前 demo 库） | 14 runs；P50 491ms / P95 521ms；人工改判 0（尚未人工复核，不能当“无误报”）；变更接口覆盖 2/3 |
 
 ```bash
-python eval/agent_eval.py      # 固定归因基准 34 条（规则一致性回归，非泛化准确率）
-python eval/security_eval.py   # 安全/Harness 门禁 10 项
-python eval/e2e_eval.py        # 11 类场景端到端（需先启动 app/mock/mock_github/Postgres）
-python -m pytest tests -q      # 44 项单测
+python eval/agent_eval.py      # 34 条归因基准（规则同源）
+python eval/security_eval.py   # 安全/Harness 10 项
+python eval/e2e_eval.py        # 11 类端到端（需 app/mock/mock_github/Postgres）
+python eval/agent_ab.py        # 单/多 Agent 对照（需服务与模型 key）
+python eval/metrics_report.py  # 数据库指标快照
 ```
 
-**结论限制**：34 条基准由规则同源构造，只证明口径与不漂移，不证明对未知输入的准确率；端到端 11/11 是**单次运行记录**（2026-12-15，本地 Docker），不是多次测量的统计结论，详见 docs/EVAL.md。
+**限制**：34 条基准与规则同源，只证明口径一致、不漂移；11/11 是单次运行；A/B 有效样本仅每模式 2 次（第 3 轮遇到模型服务欠费）。失败案例见 [docs/FAILURES.md](docs/FAILURES.md)，限制见 [docs/LIMITS.md](docs/LIMITS.md)，对照细节见 [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md)。
 
 ---
 
 ## 五、快速开始
 
-### 方式 A：Docker（推荐）
+### 方式 A：Windows 一键启动（推荐；已验证）
+
+```powershell
+cd D:\项目\api-test-agent
+.\run_demo.bat
+```
+
+脚本会：`docker compose up -d db`（Postgres 5434）→ 启动 mock(9000)、mock GitHub(9100)、应用(8000)；
+首次启动自动建账号、示例项目、**16 个接口 / 12 条确定性用例**（4 基线 + 6 演示 + 2 依赖链）。
+打开 http://127.0.0.1:8000 或 http://127.0.0.1:8000/changes 。
+也可在 PyCharm 中右键 `run_demo.py` → Run（等价，Stop 停止）。账号：admin/tester/viewer@demo.com，密码 `demo1234`。
+
+### 方式 B：Docker 全容器（备选）
 
 ```bash
-cp .env.example .env          # 填 OPENAI_API_KEY
+cp .env.example .env          # 填 OPENAI_API_KEY（可选；不填则生成/解释能力不可用，执行与归因仍可用）
 docker compose up -d --build  # db + 被测 mock + 应用
 ```
 
-打开 http://localhost:8000 ，用 `admin@demo.com / demo1234` 登录。
-
-### 方式 B：本地
+### 方式 C：本地手动
 
 ```bash
-python -m venv .venv && .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn mock_server.main:app --port 9000 &   # 被测服务
-uvicorn main:app --port 8000                 # 应用
-python -m app.seed --demo                    # 建账号 + 导入 + 生成用例
+python -m uvicorn mock_server.main:app --port 9000     # 被测服务
+python -m uvicorn mock_github.main:app --port 9100     # mock GitHub
+python -m uvicorn main:app --port 8000                 # 应用
 ```
 
-### 方式 C：云上部署（Render + Neon）
+> 注意启动顺序：先 mock、再应用（应用启动时会从 mock 拉 OpenAPI 生成接口/用例）；
+> 环境变量见 `.env.example`；数据库默认使用 compose db（5434），可用 `DATABASE_URL` 覆盖。
+
+### 方式 D：云上部署（Render + Neon）
 
 1. 推送到 GitHub → Render 新建 Web Service（Runtime 选 **Docker**，Plan 选 **Free**）
 2. 环境变量：
@@ -101,6 +112,9 @@ LLM_FAST         qwen-flash
 LLM_SMART        qwen-plus
 JWT_SECRET       随机长串
 DEMO_PASSWORD    demo1234
+GITHUB_API_BASE  可选：真实 GitHub 或 mock；默认真实接口地址
+GITHUB_TOKEN     可选：真实 token（第一版未接真实仓库）
+GITHUB_REPO      可选：如 owner/repo
 ```
 
 3. `start.py` 会在容器内同时拉起被测 mock（127.0.0.1:9000）与应用（$PORT），
@@ -149,10 +163,13 @@ DEMO_PASSWORD    demo1234
 
 ## 九、已知限制
 
-- 用例之间**没有数据传递**：`/api/reports/{id}` 这类用例使用虚构 ID，会产生 404 噪声。下一版做 JSONPath 变量提取（先查列表取真实 id 再测详情）。
-- 图状态存在进程内存（InMemorySaver），容器重启后未确认的跑批需重跑；生产应换 Postgres checkpointer。
-- 未覆盖：UI 自动化、性能压测、契约测试、CI 定时调度。
-- 演示账号密码写在环境变量里，生产应接入企业 SSO / OIDC。
+- 真实 GitHub 未接（只用 mock）；真实 token / webhook / 限流未验证。
+- 端到端 11/11 是单次运行；多次测量的稳定性、LLM 费用计量尚未做。
+- 34 条归因基准与规则同源，不是独立人工标注；不能外推泛化准确率。
+- 图内状态仍用 InMemorySaver；重启只做了运行状态的中断标记，未做完整恢复演练。
+- 多 Agent 对照样本很小（每模式 3 轮、1 轮因 LLM 账户欠费降级），结论是“未观察到收益，不采用”，不是统计结论。
+- 手动上传 OpenAPI diff 入口未做（仅 PR 解析）。
+- 更多见 [docs/LIMITS.md](docs/LIMITS.md)、[docs/FAILURES.md](docs/FAILURES.md)。
 
 ---
 
@@ -161,17 +178,22 @@ DEMO_PASSWORD    demo1234
 ```
 api-test-agent/
 ├── main.py                  FastAPI 入口（HTML 注入 build 号、静态资源禁缓存）
-├── start.py                 容器入口：内部拉起 mock + 应用
+├── run_demo.py / .bat       Windows 一键启动（容器 Postgres + mock + mock GitHub + 应用）
+├── run_demo.ps1             同上（PowerShell）
 ├── app/
-│   ├── api.py               路由（登录/项目/用例/跑批/缺陷/统计/成员/审计/个人中心）
+│   ├── api.py               路由（登录/项目/用例/跑批/变更/工具轨迹/审批/统计/审计）
 │   ├── graph.py             LangGraph 决策流（含 interrupt 人工确认）
-│   ├── bootstrap.py         首启自举（账号/示例项目/接口/基线用例）
-│   ├── security.py          JWT + RBAC
-│   ├── models.py            表结构
-│   ├── fixtures.py          人工基线用例
-│   └── services/            parser / curlparse / generator / executor / triage / issues / llm
-├── mock_server/             被测服务（12 接口 + 3 个预埋缺陷）
-├── static/                  前端（登录页 + 单页应用）
-├── eval/                    smoke / metrics / roles / curl_import / new_project
+│   ├── bootstrap.py         首启自举（账号/示例项目/16 接口/确定性用例/依赖链）
+│   ├── models.py            表结构（含 tool_calls/approvals/external_writes/changes 等）
+│   ├── migrations.py        无 Alembic：幂等 ADD COLUMN / 列宽迁移 / 回填
+│   ├── fixtures.py          人工基线用例 + 演示用例
+│   ├── agent/               受限 Agent（loop.py 单 Agent、multi.py 候选多 Agent）
+│   ├── tools/               8 个受控工具 + Pydantic 入参
+│   └── services/            parser/executor/dependency/triage_layers/harness/safety/github/...
+├── mock_server/             被测服务（正常/缺陷/鉴权/500/慢响应/危险写）
+├── mock_github/             本地 mock GitHub（PR/文件 diff/Issue/403/429）
+├── static/                  前端（登录页 + 测试台 + /changes 变更工作台）
+├── eval/                    agent_eval/security_eval/e2e_eval/agent_ab/metrics_report/...
+├── docs/                    BASELINE/EVAL/FAILURES/LIMITS/SCHEMA/DEMO/ARCHITECTURE/EXPERIMENTS + images/
 └── docker-compose.yml
 ```

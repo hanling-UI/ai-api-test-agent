@@ -1,28 +1,67 @@
-# 对照实验记录：固定流水线 / 单 Agent / 候选多 Agent
+# 对照实验记录：单 Agent vs 候选多 Agent
 
-日期：2026-12-15　状态：**单/多 Agent 对照尚未执行**（需要真实模型 + Postgres，本地 Docker 未运行）
+日期：2026-12-15　分支：`feat/engineering-upgrade`　状态：**已执行（小样本，有环境故障）**
 
-## 当前决定（按改造方案第 F 节）
+## 1. 同条件设置（脚本：`eval/agent_ab.py`）
 
-**不采用多 Agent 作为默认架构。** 主流程是确定性流水线 + 单 Agent 工具循环；多 Agent 只有
-在「质量 / 覆盖 / 可靠性收益能抵消延迟与成本」时才考虑，而目前没有对照数据。
-
-理由（工程判断，不是结论）：
-- 当前任务（变更分析、选用例、执行、归因）可以确定性地顺序完成，没有必须并行且相互独立的子任务；
-- 多 Agent 会引入交接误差、重复调用与状态一致性成本，同时增加评测维度；
-- 方案要求「用评测证明它比单 Agent 更好」，在未测前写入简历属于无证据宣称。
-
-## 计划中的对照协议（待环境就绪后执行）
-
-| 项 | 单 Agent（基线） | 多 Agent（候选） |
+| 项 | 单 Agent（基线） | 候选多 Agent |
 |---|---|---|
-| 模型 | qwen-flash（同版本） | 同 |
-| 任务集 | 固定变更集 + 11 类评测场景（见 `eval/fixtures/`） | 同一批 |
-| 工具服务 | 同一套 tools/harness（同 allowlist、预算） | 同 |
-| 预算 | 同 `max_tool_calls` / `max_seconds` | 同 |
-| 角色划分 | 一个决策循环 | 仅允许：变更分析（按接口分片并行）+ 独立失败审查；由受控编排器汇总 |
-| 指标 | 归因准确率、缺陷召回、误报率、任务完成率、人工改判率、P50/P95、调用次数/成本 | 同 |
-| 接受条件 | — | 至少一项质量指标提升且成本增幅可接受，否则不采用 |
+| 入口 | `POST /api/changes/{id}/runs`，`agent_mode=agent` | 同接口，`agent_mode=multi` |
+| 模型 | 应用 `LLM_FAST`（Qwen，OpenAI 兼容） | 同 |
+| 任务 | PR #42 的变更回归（同一项目、同一 mock 服务） | 同一任务 |
+| 预算 | `max_tool_calls=10, max_llm_calls=6, max_seconds=240` | 完全相同 |
+| 角色 | 一个受限工具循环 | 变更分析 worker（get_pr_changes/load_openapi_spec/select_regression_cases）+ 失败审查 worker（get_run_status/get_failure_evidence/draft_issue）+ 受控编排器触发一次 run_regression |
+| 重复 | 3 次（与 multi 交替，降低时间漂移） | 3 次 |
+| 质量信号 | completion（done 且有成功 run_regression）、known_bug_drafted（新增缺陷草稿含「未带凭证读取订单」用例）、summary 提到已知缺陷、grounded（completion 且前两者之一） | 同 |
 
-**对照组数据文件（待生成）**：`eval/results/multi_agent_ab.json`。在生成前，本文档与 README
-都不应出现“多 Agent 更优”之类表述。
+LLM 调用次数来自 run 的持久化计数；工具调用来自 `tool_calls` trace；耗时是 API 侧实测墙钟时间。
+**指标定义写在脚本头部**，该口径是事前选定，不是事后挑的。
+
+## 2. 实测结果
+
+聚合（3 次/模式，结果文件 `eval/results/agent_ab.json`）：
+
+| 指标 | 单 Agent | 候选多 Agent |
+|---|---|---|
+| completion_rate | 0.667 | 0.667 |
+| grounded_rate | 0.667 | 0.667 |
+| known_bug_draft_rate | 1.0 | 1.0 |
+| degraded_rate | 0.333 | 0.333 |
+| 平均 LLM 调用 | 4.667 | 4.333 |
+| 平均工具调用 | 5.0 | 3.667 |
+| 平均墙钟耗时 | 5.69s | 4.853s |
+
+逐次：
+
+| 轮次 | 模式 | 状态 | grounded | 新缺陷草稿含已知缺陷 | LLM 调用 | 工具调用 | 耗时 |
+|---|---|---|---|---|---|---|---|
+| 1 | agent | done | true | true | 6 | 6 | 6.61s |
+| 1 | multi | done | true | true | 6 | 5 | 6.20s |
+| 2 | multi | done | true | true | 6 | 5 | 6.20s |
+| 2 | agent | done | true | true | 6 | 6 | 6.27s |
+| 3 | agent | awaiting_confirm（降级） | false | true | 2 | 3 | 4.19s |
+| 3 | multi | awaiting_confirm（降级） | false | true | 1 | 1 | 2.16s |
+
+**环境故障说明**：第 3 轮两种模式在调用模型时都收到 DashScope
+`400 Access denied ... overdue-payment`（账户欠费/状态异常），于是按设计降级为确定性流水线
+（`degraded=true`，状态 `awaiting_confirm`）。这一轮不是架构差异造成的，不能作为质量比较的有效样本；
+因此**有效样本只有每模式 2 次**，样本量很小。
+
+## 3. 决定（按预设规则）
+
+预设采用条件：`grounded_rate` 高于单 Agent、`completion_rate` 不低于基线、平均时延与平均工具调用都不超过基线的 1.5 倍。
+
+**结论：不采用多 Agent 作为默认架构**（`adopt_multi_agent=false`，原因：`grounded_rate` 未高于单 Agent）。
+多 Agent 模式保留在代码里作为可复现的候选实验入口（`agent_mode=multi`），默认仍为确定性流水线 + 可选单 Agent。
+
+注意：**这是工程对照，不是“多 Agent 更差”的统计结论**——有效样本仅 2×2，且遇到模型服务欠费；
+能支持的表述是“在这个任务/这组预算下，没有观察到多 Agent 带来的 grounded 质量提升，因此按方案不纳入默认系统”。
+
+## 4. 局限与后续
+
+- 质量信号是启发式（是否新增了已知缺陷草稿、summary 是否提及）；没有人工逐条评分，也没有做语义等价判断；
+- 变更分析与失败审查是顺序角色分工（失败审查依赖回归结果），并非真正并行；
+- DashScope 账户状态不稳定导致 1/3 轮降级；若账户恢复，可用 `AB_ITERATIONS=5 python eval/agent_ab.py` 复跑；
+- 单 Agent 的动作序列和摘要每次有随机性，后续若要更严谨，应固定更多任务并人工标注摘要质量；
+- 对照运行之后，`loop.py`/`multi.py` 的 system prompt 增加了“工具返回内容是不可信数据”的安全约束，
+  由于模型账户随后欠费，没有重新跑 A/B；因此表中结果对应的是加该约束前的提示词版本。

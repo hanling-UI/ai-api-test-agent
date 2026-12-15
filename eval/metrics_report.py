@@ -71,10 +71,14 @@ def main() -> int:
                          "matched": matched or 0,
                          "coverage": round((matched or 0) / total, 4) if total else None})
 
-    cur.execute("select count(*) from tool_calls")
-    tool_calls = cur.fetchone()[0]
     cur.execute("select count(*) from runs where agent_mode = 'agent'")
     agent_runs = cur.fetchone()[0]
+    cur.execute("select count(*) from runs where agent_mode = 'multi'")
+    multi_runs = cur.fetchone()[0]
+    cur.execute("select count(*) from tool_calls t join runs r on r.id=t.run_id where r.agent_mode='agent'")
+    agent_tool_calls = cur.fetchone()[0]
+    cur.execute("select count(*) from tool_calls t join runs r on r.id=t.run_id where r.agent_mode='multi'")
+    multi_tool_calls = cur.fetchone()[0]
     cur.execute("select count(*) from approvals")
     approvals = cur.fetchone()[0]
     cur.execute("select count(*) from external_writes where status = 'created'")
@@ -102,8 +106,12 @@ def main() -> int:
             "blocked": blocked,
         },
         "changes_coverage": coverage,
-        "agent": {"agent_runs": agent_runs, "tool_calls": tool_calls,
-                  "tool_calls_per_agent_run": round(tool_calls / agent_runs, 2) if agent_runs else None},
+        "agent": {
+            "agent_runs": agent_runs, "agent_tool_calls": agent_tool_calls,
+            "tool_calls_per_agent_run": round(agent_tool_calls / agent_runs, 2) if agent_runs else None,
+            "multi_runs": multi_runs, "multi_tool_calls": multi_tool_calls,
+            "tool_calls_per_multi_run": round(multi_tool_calls / multi_runs, 2) if multi_runs else None,
+        },
         "external_writes": {"approvals": approvals, "created": ext_created},
         "note": "单次数据库快照，包含开发过程中产生的测试 run；不是受控实验的统计结论。",
     }

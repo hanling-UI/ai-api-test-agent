@@ -153,6 +153,7 @@ class Run(Base):
     agent_mode: Mapped[str] = mapped_column(String(20), default="pipeline")  # pipeline/agent
     budget: Mapped[dict] = mapped_column(JSON, default=dict)
     degraded: Mapped[bool] = mapped_column(Boolean, default=False)
+    llm_calls: Mapped[int] = mapped_column(Integer, default=0)
     summary: Mapped[str] = mapped_column(Text, default="")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

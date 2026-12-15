@@ -43,13 +43,15 @@ mock GitHub(9100)、应用(8000) → 首次启动 bootstrap 自动建账号、�
 4. **审批 + Issue**：对判 bug 的项点「申请提交 Issue」→ 页面展示目标与正文预览（不会自动创建）→
    「批准并提交」→ 返回 `issue_url`；再次确认返回 `idempotent=true`，不重复创建（mock GitHub 在 9100）。
 5. **Agent 模式**：点「受限 Agent 跑回归」→ 观察 tool_calls 与 summary，`degraded=false` 表示模型正常；
-   子 run 只覆盖变更接口（11 类场景里的选测范围）。
+   子 run 只覆盖变更接口（干净库 7 条）。`agent_mode=multi` 是候选多 Agent 对照，**未采用为默认**；
+   实测记录见 `docs/EXPERIMENTS.md`（3 轮/模式，其中 1 轮因 LLM 账户问题降级，未观察到 grounded 收益）。
 6. **安全门禁**：另开终端 `python eval/security_eval.py` → 10/10（主机 allowlist、DELETE、危险路径、
    凭证隔离、脱敏、缺参数不发请求、未批准不写、幂等、预算、非法工具参数）。
 7. **评测复跑**（应用/模拟服务需在运行）：
 
 ```powershell
 python eval\e2e_eval.py       # 11 类场景，实测 11/11
+python eval\agent_ab.py       # 单/多 Agent 对照（需要模型 key）
 python eval\metrics_report.py # 从当前数据库汇总指标（单次快照）
 ```
 

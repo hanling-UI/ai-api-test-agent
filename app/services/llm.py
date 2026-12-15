@@ -78,3 +78,14 @@ async def chat_text(system: str, user: str, *, smart: bool = False) -> str:
         temperature=0.2,
     )
     return resp.choices[0].message.content or ""
+
+
+async def chat_completion(messages: list[dict], *, smart: bool = False) -> str:
+    """不带工具的一次模型调用（用于在预算最后一步强制产出总结）。"""
+    model = LLM_SMART if smart else LLM_FAST
+    resp = await get_client().chat.completions.create(
+        model=model,
+        messages=messages,
+        temperature=0.2,
+    )
+    return resp.choices[0].message.content or ""

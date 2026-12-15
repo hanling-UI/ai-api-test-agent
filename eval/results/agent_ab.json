@@ -1,0 +1,163 @@
+{
+  "date": "2026-12-15",
+  "base": "http://127.0.0.1:8000",
+  "iterations": 3,
+  "budget": {
+    "max_tool_calls": 10,
+    "max_llm_calls": 6,
+    "max_seconds": 240
+  },
+  "known_case": "未带凭证读取订单",
+  "mode_meaning": {
+    "agent": "单 Agent（受限工具循环）",
+    "multi": "候选多 Agent（变更分析 worker + 失败审查 worker + 受控编排器）"
+  },
+  "aggregate": {
+    "single_agent": {
+      "n": 3,
+      "completion_rate": 0.667,
+      "grounded_rate": 0.667,
+      "known_bug_draft_rate": 1.0,
+      "degraded_rate": 0.333,
+      "avg_llm_calls": 4.667,
+      "avg_tool_calls": 5.0,
+      "avg_failed_tool_calls": 0.0,
+      "avg_wall_seconds": 5.69
+    },
+    "multi_agent": {
+      "n": 3,
+      "completion_rate": 0.667,
+      "grounded_rate": 0.667,
+      "known_bug_draft_rate": 1.0,
+      "degraded_rate": 0.333,
+      "avg_llm_calls": 4.333,
+      "avg_tool_calls": 3.667,
+      "avg_failed_tool_calls": 0.0,
+      "avg_wall_seconds": 4.853
+    }
+  },
+  "decision": {
+    "adopt_multi_agent": false,
+    "reasons": [
+      "grounded_rate 未高于单 Agent"
+    ],
+    "rule": "grounded_rate 更高；completion_rate 不低于基线；时延/工具调用增幅均不超过 1.5x"
+  },
+  "rows": [
+    {
+      "iteration": 1,
+      "mode": "agent",
+      "run_id": 6,
+      "status": "done",
+      "degraded": false,
+      "llm_calls": 6,
+      "tool_calls": 6,
+      "failed_tool_calls": 0,
+      "regression_ran": true,
+      "known_bug_drafted": true,
+      "summary_mentions_known": true,
+      "new_issue_count": 1,
+      "completion": true,
+      "grounded": true,
+      "summary_len": 407,
+      "wall_seconds": 6.61,
+      "summary": "已执行以下操作：  \n1. 加载 OpenAPI 规范，识别出 16 个接口；  \n2. 选取 8 个只读回归用例（含认证、边界、正常、错误场景）；  \n3. 执行回归测试，共 7 项运行，4 项通过，3 项失败，其中 1 项判定为 bug；  \n4. 获取失败证据：  \n   - 用例 [基线] 未带凭证读取订单返回 200（应为 401），存在鉴权绕过风险；  \n   - 用例 [演示] 用户ID=0 期望 200 实际 400，属用例断言或数据问题；  \n   - 用例 [演示] 缺少 order_id 被 block，因路径参数缺失，非缺陷。  \n5. 尝试生成缺陷草稿，但未成功创建。  \n\n建议人工确认：  \n- 接口 `/orders/{order_id}` 鉴权逻辑是否失效；  \n- 用例 [演示] 用户ID=0 的预期行为是否合理；  \n- 检查缺陷草稿创建失败原因（如权限或系统异常）。"
+    },
+    {
+      "iteration": 1,
+      "mode": "multi",
+      "run_id": 8,
+      "status": "done",
+      "degraded": false,
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "failed_tool_calls": 0,
+      "regression_ran": true,
+      "known_bug_drafted": true,
+      "summary_mentions_known": false,
+      "new_issue_count": 1,
+      "completion": true,
+      "grounded": true,
+      "summary_len": 30,
+      "wall_seconds": 6.2,
+      "summary": "[变更分析 worker]\n\n\n[失败审查 worker]\n"
+    },
+    {
+      "iteration": 2,
+      "mode": "multi",
+      "run_id": 10,
+      "status": "done",
+      "degraded": false,
+      "llm_calls": 6,
+      "tool_calls": 5,
+      "failed_tool_calls": 0,
+      "regression_ran": true,
+      "known_bug_drafted": true,
+      "summary_mentions_known": false,
+      "new_issue_count": 1,
+      "completion": true,
+      "grounded": true,
+      "summary_len": 30,
+      "wall_seconds": 6.2,
+      "summary": "[变更分析 worker]\n\n\n[失败审查 worker]\n"
+    },
+    {
+      "iteration": 2,
+      "mode": "agent",
+      "run_id": 12,
+      "status": "done",
+      "degraded": false,
+      "llm_calls": 6,
+      "tool_calls": 6,
+      "failed_tool_calls": 0,
+      "regression_ran": true,
+      "known_bug_drafted": true,
+      "summary_mentions_known": true,
+      "new_issue_count": 1,
+      "completion": true,
+      "grounded": true,
+      "summary_len": 359,
+      "wall_seconds": 6.27,
+      "summary": "已执行：  \n1. 加载 OpenAPI 规范（项目 1）→ 获取 16 个接口。  \n2. 选取 8 个只读回归用例（含鉴权、边界、依赖等）。  \n3. 执行回归，共 7 项运行，4 通过，3 失败，1 为 bug（未认证访问订单返回 200）。  \n4. 获取失败证据：  \n   - 用例 40：用户 ID=0 时应返回 400，但断言期望 200 → 用例错误（case_error）。  \n   - 用例 43：未带凭证访问 `/orders/1` 返回 200 → 鉴权失效，判定为 bug。  \n5. 尝试生成缺陷草稿，但返回 `created: 0`，可能因系统限制或配置问题。  \n\n建议人工确认：  \n- 用例 40 的断言是否应为 400？  \n- 用例 43 的鉴权逻辑是否被绕过？需立即修复。"
+    },
+    {
+      "iteration": 3,
+      "mode": "agent",
+      "run_id": 14,
+      "status": "awaiting_confirm",
+      "degraded": true,
+      "llm_calls": 2,
+      "tool_calls": 3,
+      "failed_tool_calls": 0,
+      "regression_ran": true,
+      "known_bug_drafted": true,
+      "summary_mentions_known": false,
+      "new_issue_count": 2,
+      "completion": false,
+      "grounded": false,
+      "summary_len": 194,
+      "wall_seconds": 4.19,
+      "summary": "agent 降级：BadRequestError: Error code: 400 - Access denied, please make sure your account is in good standing. For details, see: https://help.aliyun.com/zh/model-studio/error-code#overdue-payment"
+    },
+    {
+      "iteration": 3,
+      "mode": "multi",
+      "run_id": 16,
+      "status": "awaiting_confirm",
+      "degraded": true,
+      "llm_calls": 1,
+      "tool_calls": 1,
+      "failed_tool_calls": 0,
+      "regression_ran": false,
+      "known_bug_drafted": true,
+      "summary_mentions_known": false,
+      "new_issue_count": 1,
+      "completion": false,
+      "grounded": false,
+      "summary_len": 194,
+      "wall_seconds": 2.16,
+      "summary": "multi 降级：BadRequestError: Error code: 400 - Access denied, please make sure your account is in good standing. For details, see: https://help.aliyun.com/zh/model-studio/error-code#overdue-payment"
+    }
+  ],
+  "note": "单次/少量重复的工程对照，样本小（每次 N 次）不是统计显著性结论；LLM 输出有随机性，质量信号采用已知缺陷草稿与 summary 关键词两种启发式。"
+}

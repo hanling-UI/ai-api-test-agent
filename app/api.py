@@ -785,6 +785,34 @@ async def _run_job(run_id: int, actor_id: int) -> None:
                 db.close()
 
 
+_AGENT_MODES = ("pipeline", "agent", "multi")
+
+
+async def _multi_job(run_id: int, actor_id: int) -> None:
+    db = SessionLocal()
+    try:
+        run = db.get(Run, run_id)
+        run.status = "running"
+        db.commit()
+    finally:
+        db.close()
+    try:
+        from .agent.multi import run_multi_agent
+
+        await run_multi_agent(run_id, actor_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("multi-agent job failed: %s", exc)
+        db = SessionLocal()
+        try:
+            run = db.get(Run, run_id)
+            run.degraded = True
+            run.status = "failed"
+            run.finished_at = datetime.now(timezone.utc)
+            db.commit()
+        finally:
+            db.close()
+
+
 async def _agent_job(run_id: int, actor_id: int) -> None:
     db = SessionLocal()
     try:
@@ -819,7 +847,7 @@ async def create_run(payload: RunIn, user: User = Depends(current_user),
         raise HTTPException(403, "演示环境不允许对 prod 项目执行写操作")
 
     run = Run(project_id=payload.project_id, status="pending", created_by=user.id,
-              agent_mode=payload.agent_mode if payload.agent_mode in ("pipeline", "agent") else "pipeline",
+              agent_mode=payload.agent_mode if payload.agent_mode in _AGENT_MODES else "pipeline",
               budget=payload.budget or {})
     db.add(run)
     db.flush()
@@ -828,6 +856,8 @@ async def create_run(payload: RunIn, user: User = Depends(current_user),
 
     if run.agent_mode == "agent":
         asyncio.create_task(_agent_job(run.id, user.id))
+    elif run.agent_mode == "multi":
+        asyncio.create_task(_multi_job(run.id, user.id))
     else:
         asyncio.create_task(_run_job(run.id, user.id))
     return {"run_id": run.id}
@@ -852,6 +882,7 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
         "id": run.id, "status": run.status, "total": run.total,
         "passed": run.passed, "failed": run.failed, "duration_ms": run.duration_ms,
         "agent_mode": run.agent_mode, "degraded": bool(run.degraded),
+        "llm_calls": run.llm_calls or 0,
         "summary": run.summary or "",
         "variables": [
             {"name": v.name, "value": v.value_masked, "type": v.value_type,
@@ -1149,7 +1180,7 @@ async def create_change_run(cid: int, payload: ChangeRunIn, user: User = Depends
         raise HTTPException(403, "prod 项目不允许自动执行")
     run = Run(project_id=ch.project_id, status="pending", created_by=user.id,
               change_id=ch.id, commit_sha=ch.commit_sha,
-              agent_mode=payload.agent_mode if payload.agent_mode in ("pipeline", "agent") else "pipeline",
+              agent_mode=payload.agent_mode if payload.agent_mode in _AGENT_MODES else "pipeline",
               budget=payload.budget or {})
     db.add(run)
     db.flush()
@@ -1157,6 +1188,8 @@ async def create_change_run(cid: int, payload: ChangeRunIn, user: User = Depends
     db.commit()
     if run.agent_mode == "agent":
         asyncio.create_task(_agent_job(run.id, user.id))
+    elif run.agent_mode == "multi":
+        asyncio.create_task(_multi_job(run.id, user.id))
     else:
         asyncio.create_task(_run_job(run.id, user.id))
     return {"run_id": run.id, "change_id": ch.id, "commit_sha": ch.commit_sha}
