@@ -112,7 +112,7 @@ LLM_FAST         qwen-flash
 LLM_SMART        qwen-plus
 JWT_SECRET       随机长串
 DEMO_PASSWORD    demo1234
-GITHUB_API_BASE  可选：真实 GitHub 或 mock；默认真实接口地址
+GITHUB_API_BASE  可选：默认为 mock（http://127.0.0.1:9100）；接真实 GitHub 时设为 https://api.github.com
 GITHUB_TOKEN     可选：真实 token（第一版未接真实仓库）
 GITHUB_REPO      可选：如 owner/repo
 ```
