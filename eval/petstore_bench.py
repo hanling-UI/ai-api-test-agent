@@ -57,9 +57,12 @@ env = [i for i in items if i["verdict"] == "env"]
 print("\n=== 结果 ===")
 print(f"  总数 {d['total']} | 通过 {d['passed']} | 失败 {d['failed']} | 通过率 {round(d['passed']/max(d['total'],1)*100)}% | {d['duration_ms']}ms")
 print(f"  归因：bug {len(bugs)} / case_error {len(case_err)} / env {len(env)}")
-for b in bugs[:5]:
+for b in bugs:
     print(f"    bug: {b['method']} {b['path']} | {b['case_name'][:30]} | {b['resp_status']}")
 
 stats = c.get(f"/api/projects/{pid}/stats", headers=h).json()
 print("  统计:", stats)
+from collections import Counter
+print("  按状态码:", dict(Counter(b["resp_status"] for b in bugs)))
+print("  按用例名:", dict(Counter(b["case_name"] for b in bugs)))
 print("PID=", pid, "RID=", rid)

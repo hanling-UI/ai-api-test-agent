@@ -867,7 +867,11 @@ def stats(pid: int, user: User = Depends(current_user), db: Session = Depends(ge
         "cases_executed": total,
         "pass_rate": round(passed / total * 100, 1) if total else 0,
         "bugs": bugs,
-        "false_positive": case_errors,
+        # case_error is a rule-based bucket, not a human-confirmed false
+        # positive. Keep the legacy key as unknown so clients do not mistake
+        # a classification count for an adjudicated metric.
+        "case_errors": case_errors,
+        "false_positive": None,
         "env_errors": env_errors,
         "avg_duration_ms": avg_ms,
     }

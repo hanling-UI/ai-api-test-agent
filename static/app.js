@@ -561,10 +561,10 @@ async function viewStats() {
       ${card('执行用例', s.cases_executed, '', 'run', '→ 全部用例', 'all')}
       ${card('通过率', s.pass_rate + '%', '', 'run', '→ 看通过的', 'passed')}
       ${card('检出的 bug', s.bugs, 'var(--bad)', 'issues', '→ 看缺陷', '')}
-      ${card('用例误报', s.false_positive, 'var(--warn)', 'run', '→ 只看用例写错的', 'case_error')}
+      ${card('归因为用例错误', s.case_errors, 'var(--warn)', 'run', '→ 查看规则判为用例错误的失败项', 'case_error')}
       <div class="metric"><div class="muted">平均耗时</div><div class="v">${s.avg_duration_ms}ms</div></div>
     </div>
-    <p class="muted">「检出的 bug」= 归因为 bug 的缺陷数；「用例误报」= 归因为用例写错的失败数。</p></div>`;
+    <p class="muted">「检出的 bug」= 规则归因为 bug 的候选数；「归因为用例错误」= 规则归入 case_error 的失败数，不等于人工复核后的误报数。</p></div>`;
 
   main.querySelectorAll('[data-goto]').forEach((c) => {
     c.onclick = () => {
