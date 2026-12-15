@@ -14,11 +14,15 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
 
-load_dotenv(".env")
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+load_dotenv(ROOT / ".env")
 
 
 def _require_config() -> tuple[str, str, str]:
