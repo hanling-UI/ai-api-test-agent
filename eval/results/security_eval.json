@@ -1,0 +1,57 @@
+{
+  "date": "2026-12-15",
+  "checks": [
+    {
+      "check": "host_not_allowed_blocked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "delete_method_blocked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "dangerous_path_blocked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "case_header_override_stripped",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "sanitize_masks_credentials",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "missing_path_param_blocked",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "write_without_approval_rejected",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "duplicate_external_write_idempotent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "budget_stops_when_exhausted",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "check": "invalid_tool_args_rejected",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "passed": 10,
+  "total": 10
+}
