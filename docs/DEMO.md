@@ -21,6 +21,15 @@ mock GitHub(9100)、应用(8000) → 首次启动 bootstrap 自动建账号、�
 
 > 备选：`docker compose up -d --build` 会构建容器版应用；本次验证用的是一键脚本（本地 Python + 容器数据库）。
 
+### 用 PyCharm 运行（等价，不用命令行脚本）
+
+1. PyCharm 打开项目目录 `D:\项目\api-test-agent`，解释器选装了依赖的 Python（例如 `D:\software\Python3.12.10`）；
+2. 在项目树里右键 **`run_demo.py` → Run**。它会自动 `docker compose up -d db`、启动 mock(9000)/mock GitHub(9100)/应用(8000)，
+   命令行窗口里会打印地址；点 PyCharm 的 **Stop** 即停止这些进程（数据库容器留着，下次直接复用）。
+3. 不要只右键运行根目录 `main.py`：它没有 `__main__`，也不会去启动 mock 与 mock GitHub。`mock_server/main.py`、`mock_github/main.py`
+   可以单独运行（各自带 `__main__`），但完整演示还是用 `run_demo.py` 最省事。
+4. 如果提示端口 8000 被占用：先 Stop 上一次运行，或检查是否有旧窗口还在跑；`Get-NetTCPConnection -LocalPort 8000` 能看到占用进程。
+
 ## 1. 演示脚本
 
 1. **变更定位**：打开 `http://127.0.0.1:8000/changes` → 仓库 `demo/demo-store`、PR `42` → 「读取变更」→

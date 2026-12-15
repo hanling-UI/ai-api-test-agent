@@ -14,6 +14,7 @@ cd D:\项目\api-test-agent
 
 演示账号：`admin@demo.com` / `tester@demo.com` / `viewer@demo.com`，密码均为 `demo1234`（首次启动自动创建）。
 首次启动会自动生成示例项目（16 接口、12 条确定性用例）。完整演示步骤见 [docs/DEMO.md](docs/DEMO.md)。
+想用 PyCharm 的话：右键 `run_demo.py` → Run（效果等价，点 Stop 停止）。
 
 ---
 
