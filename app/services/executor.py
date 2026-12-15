@@ -140,6 +140,9 @@ def _blocked_result(case: Case, method: str, url: str, code: str, message: str) 
         },
         "verdict": "precondition_failed",
         "verdict_reason": message,
+        "verdict_evidence": [{"layer": "precondition", "code": code, "detail": message}],
+        "rule_hits": [{"rule": "R0_PRECONDITION", "inputs": {"code": code}, "detail": message}],
+        "triage_version": "v2-layered",
     }
 
 
@@ -247,6 +250,9 @@ def _persist(db: Session, run: Run, res: dict) -> RunItem:
         assert_detail=res["assert_detail"],
         verdict=res.get("verdict", ""),
         verdict_reason=res.get("verdict_reason", ""),
+        verdict_evidence=res.get("verdict_evidence", []) or [],
+        rule_hits=res.get("rule_hits", []) or [],
+        triage_version=res.get("triage_version", "v1"),
     )
     db.add(item)
     db.flush()

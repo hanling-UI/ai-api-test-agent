@@ -865,12 +865,44 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
                 "dimension": case.dimension, "method": ep.method, "path": ep.path,
                 "resp_status": item.resp_status, "elapsed_ms": item.elapsed_ms,
                 "verdict": item.verdict, "verdict_reason": item.verdict_reason,
+                "verdict_evidence": item.verdict_evidence or [],
+                "rule_hits": item.rule_hits or [],
+                "needs_review": bool(item.needs_review),
+                "manual_verdict": item.manual_verdict or "",
+                "manual_note": item.manual_note or "",
+                "triage_version": item.triage_version,
                 "request": item.request, "resp_body": (item.resp_body or "")[:800],
                 "assert_detail": item.assert_detail,
             }
             for item, case, ep in items
         ],
     }
+
+
+class VerdictIn(BaseModel):
+    verdict: str
+    note: str = ""
+
+
+@router.patch("/run-items/{iid}/verdict")
+def override_verdict(iid: int, payload: VerdictIn, user: User = Depends(current_user),
+                     db: Session = Depends(get_db)):
+    """人工改判：保留自动判定，另存 manual_* 与审计，用于计算规则误报。"""
+    item = db.get(RunItem, iid)
+    if item is None:
+        raise HTTPException(404, "运行项不存在")
+    run = db.get(Run, item.run_id)
+    require_role(db, user, run.project_id, "tester")
+    valid = {"bug", "case_error", "env", "precondition_failed", "uncertain"}
+    if payload.verdict not in valid:
+        raise HTTPException(400, f"verdict 必须是 {sorted(valid)} 之一")
+    item.manual_verdict = payload.verdict
+    item.manual_by = user.id
+    item.manual_note = (payload.note or "")[:500]
+    audit(db, user.id, "run_item.manual_verdict", f"item={iid}",
+          f"auto={item.verdict} manual={payload.verdict} note={payload.note[:120]}")
+    db.commit()
+    return {"id": iid, "auto_verdict": item.verdict, "manual_verdict": item.manual_verdict}
 
 
 @router.get("/runs/{rid}/trace")

@@ -10,7 +10,6 @@ from ..db import SessionLocal
 from ..models import Case, Endpoint, Issue, Project, Run, RunItem
 from .executor import execute_run
 from .issues import build_issue
-from .triage import triage_failures
 
 
 def _now():
@@ -46,9 +45,27 @@ async def execute_phase(run_id: int) -> dict:
         db.close()
 
 
+def _baseline_for(db, project_id: int, case_id: int, run_id: int) -> dict | None:
+    """同一用例在本次 run 之前的最近一次结果（用于回归/既存证据）。"""
+    row = (
+        db.query(RunItem, Run.id)
+        .join(Run, Run.id == RunItem.run_id)
+        .filter(Run.project_id == project_id, Run.id < run_id, RunItem.case_id == case_id)
+        .order_by(Run.id.desc())
+        .first()
+    )
+    if row is None:
+        return None
+    item, rid = row
+    return {"run_id": rid, "status": item.status, "verdict": item.verdict}
+
+
 async def triage_phase(run_id: int) -> dict:
+    from .triage_layers import TRIAGE_VERSION, classify
+
     db = SessionLocal()
     try:
+        run = db.get(Run, run_id)
         rows = (
             db.query(RunItem, Case, Endpoint)
             .join(Case, Case.id == RunItem.case_id)
@@ -56,41 +73,41 @@ async def triage_phase(run_id: int) -> dict:
             .filter(RunItem.run_id == run_id, RunItem.status.in_(("failed", "error")))
             .all()
         )
-        payload = [
-            {
-                "run_item_id": item.id,
-                "case_name": case.name,
-                "method": ep.method,
-                "path": ep.path,
-                "want_status": int((case.expect or {}).get("status", 200)),
-                "got_status": item.resp_status,
-                "resp_body": item.resp_body,
-            }
-            for item, case, ep in rows
-        ]
-        if not payload:
-            return {"bugs": 0, "case_errors": 0, "env": 0}
+        if not rows:
+            blocked = db.query(RunItem).filter(
+                RunItem.run_id == run_id, RunItem.status == "blocked"
+            ).count()
+            return {"bugs": 0, "case_errors": 0, "env": 0, "precondition_failed": blocked}
 
-        verdicts = await triage_failures(payload)
-        by_id = {v["run_item_id"]: v for v in verdicts}
         bugs = 0
-        for item, _case, _ep in rows:
-            v = by_id.get(item.id)
-            if not v:
-                continue
+        for item, case, ep in rows:
+            baseline = _baseline_for(db, run.project_id, case.id, run_id)
+            v = classify(
+                method=ep.method, path=ep.path, expected=case.expect or {},
+                resp_status=item.resp_status, item_status=item.status,
+                assert_detail=item.assert_detail or {}, baseline=baseline,
+                case_name=case.name,
+            )
             item.verdict = v["verdict"]
             item.verdict_reason = v["reason"]
+            item.verdict_evidence = v["evidence"]
+            item.rule_hits = v["rule_hits"]
+            item.triage_version = TRIAGE_VERSION
+            item.needs_review = v["needs_review"]
             if v["verdict"] == "bug":
                 bugs += 1
         db.commit()
+
         blocked = db.query(RunItem).filter(
             RunItem.run_id == run_id, RunItem.status == "blocked"
         ).count()
+        verdicts = db.query(RunItem).filter(RunItem.run_id == run_id).all()
         return {
             "bugs": bugs,
-            "case_errors": sum(1 for v in verdicts if v["verdict"] == "case_error"),
-            "env": sum(1 for v in verdicts if v["verdict"] == "env"),
+            "case_errors": sum(1 for i in verdicts if i.verdict == "case_error"),
+            "env": sum(1 for i in verdicts if i.verdict == "env"),
             "precondition_failed": blocked,
+            "uncertain": sum(1 for i in verdicts if i.verdict == "uncertain"),
         }
     finally:
         db.close()
@@ -105,9 +122,12 @@ def draft_phase(run_id: int, actor_id: int) -> int:
             db.query(RunItem, Case, Endpoint)
             .join(Case, Case.id == RunItem.case_id)
             .join(Endpoint, Endpoint.id == Case.endpoint_id)
-            .filter(RunItem.run_id == run_id, RunItem.verdict == "bug")
+            .filter(RunItem.run_id == run_id)
             .all()
         )
+        # 人工改判优先：人工标为 bug 才提单；人工否决则不提单
+        rows = [(it, c, e) for it, c, e in rows
+                if (it.manual_verdict or it.verdict) == "bug"]
         created = 0
         for item, case, ep in rows:
             exists = db.query(Issue).filter(Issue.run_item_id == item.id).first()

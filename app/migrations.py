@@ -25,6 +25,13 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     ("runs", "budget", "JSON"),
     ("runs", "degraded", "BOOLEAN DEFAULT FALSE"),
     ("runs", "summary", "TEXT DEFAULT ''"),
+    ("run_items", "verdict_evidence", "JSON"),
+    ("run_items", "rule_hits", "JSON"),
+    ("run_items", "triage_version", "VARCHAR(20) DEFAULT 'v1'"),
+    ("run_items", "needs_review", "BOOLEAN DEFAULT FALSE"),
+    ("run_items", "manual_verdict", "VARCHAR(20) DEFAULT ''"),
+    ("run_items", "manual_by", "INTEGER"),
+    ("run_items", "manual_note", "TEXT DEFAULT ''"),
 ]
 
 

@@ -189,8 +189,16 @@ class RunItem(Base):
     resp_body: Mapped[str] = mapped_column(Text, default="")
     elapsed_ms: Mapped[int] = mapped_column(Integer, default=0)
     assert_detail: Mapped[dict] = mapped_column(JSON, default=dict)
-    verdict: Mapped[str] = mapped_column(String(20), default="")  # bug/case_error/env
+    verdict: Mapped[str] = mapped_column(String(20), default="")  # bug/case_error/env/precondition_failed/uncertain
     verdict_reason: Mapped[str] = mapped_column(Text, default="")
+    # 阶段 D：证据与规则命中、版本、人工改判
+    verdict_evidence: Mapped[list] = mapped_column(JSON, default=list)
+    rule_hits: Mapped[list] = mapped_column(JSON, default=list)
+    triage_version: Mapped[str] = mapped_column(String(20), default="v1")
+    needs_review: Mapped[bool] = mapped_column(Boolean, default=False)
+    manual_verdict: Mapped[str] = mapped_column(String(20), default="")
+    manual_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    manual_note: Mapped[str] = mapped_column(Text, default="")
 
 
 class Issue(Base):
