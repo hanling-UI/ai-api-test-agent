@@ -1,0 +1,49 @@
+{
+  "date": "2026-12-15",
+  "generated_at": "2026-12-15T11:46:07.131824+00:00",
+  "database": "127.0.0.1:5433/postgres",
+  "runs": {
+    "total": 25,
+    "by_status": {
+      "awaiting_confirm": 5,
+      "failed": 2,
+      "done": 18
+    },
+    "completion_rate": 0.92,
+    "duration_ms_p50": 624.0,
+    "duration_ms_p95": 1621.4,
+    "duration_samples": 25
+  },
+  "run_items": {
+    "by_verdict": {
+      "bug": 41,
+      "case_error": 200,
+      "uncertain": 16,
+      "precondition_failed": 108,
+      "env": 5,
+      "(empty)": 273
+    },
+    "needs_review_rate": 0.1703,
+    "manual_override_rate": 0.0,
+    "manual_overrides": 0,
+    "blocked": 108
+  },
+  "changes_coverage": [
+    {
+      "change_id": 2,
+      "endpoints": 3,
+      "matched": 2,
+      "coverage": 0.6667
+    }
+  ],
+  "agent": {
+    "agent_runs": 5,
+    "tool_calls": 28,
+    "tool_calls_per_agent_run": 5.6
+  },
+  "external_writes": {
+    "approvals": 12,
+    "created": 5
+  },
+  "note": "单次数据库快照，包含开发过程中产生的测试 run；不是受控实验的统计结论。"
+}

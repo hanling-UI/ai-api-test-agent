@@ -113,3 +113,18 @@
 
 联调第 10 次发现并修复：**新项目默认 `auth_token="mock-token"`** 会把占位凭证发给任意被测服务，
 已改为默认空（演示项目在 bootstrap 显式设置 mock-token）。这也是第 7 个场景最初失败的原因。
+
+## 4.2 指标快照（数据库汇总，2026-12-15）
+
+命令：`python eval/metrics_report.py`，结果 `eval/results/metrics_report.json`。
+**这是开发期间测试数据的单次快照**（含调试产生的 run），不是受控实验；定义见脚本头部。
+
+| 指标 | 值 | 分母/说明 |
+|---|---|---|
+| 任务完成率 | 0.92（23/25） | 已结束 run（done+awaiting_confirm+failed） |
+| run 时长 P50 / P95 | 624ms / 1621ms | 25 个已结束 run |
+| 人工改判率 | 0.0（0/349） | failed/blocked 的 run_item（尚未做人工复核，不能当作“规则无误报”） |
+| 需复核率 | 0.1703（43/252） | 有 verdict 的 run_item |
+| 变更接口覆盖率（change #2） | 0.6667（2/3） | POST /refunds 未在项目导入，其余 2 个匹配 |
+| 工具调用/Agent run | 5.6（28/5） | agent 模式 run 平均；含早期失败的 agent run |
+| 外部写入 | 5 created / 12 approvals | 审批通过后创建；重复调用不重复创建 |
