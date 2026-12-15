@@ -19,6 +19,12 @@ NEW_COLUMNS: list[tuple[str, str, str]] = [
     ("projects", "allowed_methods", "JSON"),
     ("projects", "dangerous_paths", "JSON"),
     ("projects", "allow_dangerous", "BOOLEAN DEFAULT FALSE"),
+    ("runs", "change_id", "INTEGER"),
+    ("runs", "commit_sha", "VARCHAR(80) DEFAULT ''"),
+    ("runs", "agent_mode", "VARCHAR(20) DEFAULT 'pipeline'"),
+    ("runs", "budget", "JSON"),
+    ("runs", "degraded", "BOOLEAN DEFAULT FALSE"),
+    ("runs", "summary", "TEXT DEFAULT ''"),
 ]
 
 

@@ -116,8 +116,65 @@ class Run(Base):
     failed: Mapped[int] = mapped_column(Integer, default=0)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    # 阶段 C/E：变更来源、commit 绑定、Agent 模式与预算快照
+    change_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    commit_sha: Mapped[str] = mapped_column(String(80), default="")
+    agent_mode: Mapped[str] = mapped_column(String(20), default="pipeline")  # pipeline/agent
+    budget: Mapped[dict] = mapped_column(JSON, default=dict)
+    degraded: Mapped[bool] = mapped_column(Boolean, default=False)
+    summary: Mapped[str] = mapped_column(Text, default="")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ToolCall(Base):
+    """一次工具调用的脱敏 trace（Agent 与确定性流水线都记）。"""
+    __tablename__ = "tool_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    tool_name: Mapped[str] = mapped_column(String(80))
+    level: Mapped[str] = mapped_column(String(10), default="read")  # read/write
+    args_masked: Mapped[dict] = mapped_column(JSON, default=dict)
+    result_summary: Mapped[str] = mapped_column(Text, default="")
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    error_type: Mapped[str] = mapped_column(String(40), default="")
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    approval_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Approval(Base):
+    """服务端审批记录。批准绑定目标与内容哈希；内容变化后旧批准失效。"""
+    __tablename__ = "approvals"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    action: Mapped[str] = mapped_column(String(40))  # create_issue / comment / write_request
+    target: Mapped[str] = mapped_column(String(300), default="")
+    content_hash: Mapped[str] = mapped_column(String(80), default="")
+    status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/approved/rejected/consumed
+    approved_by: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ExternalWrite(Base):
+    """外部写操作幂等表：同一个 run + 系统 + 内容指纹只允许写一次。"""
+    __tablename__ = "external_writes"
+    __table_args__ = (UniqueConstraint("run_id", "system", "content_hash", name="uq_external_write"),
+                      UniqueConstraint("idempotency_key", name="uq_idem_key"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), index=True)
+    system: Mapped[str] = mapped_column(String(30), default="github")
+    kind: Mapped[str] = mapped_column(String(30), default="issue")
+    target: Mapped[str] = mapped_column(String(300), default="")
+    content_hash: Mapped[str] = mapped_column(String(80), default="")
+    idempotency_key: Mapped[str] = mapped_column(String(120), default="")
+    status: Mapped[str] = mapped_column(String(20), default="created")  # created/failed
+    external_url: Mapped[str] = mapped_column(String(400), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
 class RunItem(Base):

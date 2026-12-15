@@ -42,9 +42,21 @@ def render_page(name: str) -> HTMLResponse:
 @app.on_event("startup")
 def _startup() -> None:
     from app.bootstrap import bootstrap
+    from app.db import SessionLocal
 
     init_db()
     bootstrap()          # 首次启动自动建账号/示例项目/接口/基线用例（幂等）
+    # 状态恢复：进程重启后，旧的 running 任务不会被误显示为“还在跑”
+    try:
+        from app.services.harness import recover_interrupted_runs
+
+        db = SessionLocal()
+        try:
+            recover_interrupted_runs(db)
+        finally:
+            db.close()
+    except Exception:  # noqa: BLE001  数据库不可用时不阻塞启动
+        pass
 
 
 @app.middleware("http")

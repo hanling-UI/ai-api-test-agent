@@ -15,12 +15,13 @@ from .config import OPENAI_API_KEY
 from .db import SessionLocal, get_db
 from .graph import resume_run, start_run
 from .models import (
-    AuditLog, Case, CaseDependency, Endpoint, Issue, Project, ProjectMember, Run, RunItem,
-    RunVariable, User,
+    Approval, AuditLog, Case, CaseDependency, Endpoint, ExternalWrite, Issue, Project,
+    ProjectMember, Run, RunItem, RunVariable, ToolCall, User,
 )
 from .security import (
     create_token, current_user, project_role, require_role, verify_password,
 )
+from .services import harness
 from .services.curlparse import parse_curl, parse_postman
 from .services.generator import fingerprint, generate_cases, save_cases
 from .services.parser import parse_openapi
@@ -751,6 +752,8 @@ async def generate(pid: int, payload: GenerateIn, user: User = Depends(current_u
 class RunIn(BaseModel):
     project_id: int
     token: str = ""
+    agent_mode: str = "pipeline"   # pipeline / agent（受限工具循环）
+    budget: dict | None = None
 
 
 async def _run_job(run_id: int, actor_id: int) -> None:
@@ -782,6 +785,31 @@ async def _run_job(run_id: int, actor_id: int) -> None:
                 db.close()
 
 
+async def _agent_job(run_id: int, actor_id: int) -> None:
+    db = SessionLocal()
+    try:
+        run = db.get(Run, run_id)
+        run.status = "running"
+        db.commit()
+    finally:
+        db.close()
+    try:
+        from .agent.loop import run_tool_agent
+
+        await run_tool_agent(run_id, actor_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("agent job failed: %s", exc)
+        db = SessionLocal()
+        try:
+            run = db.get(Run, run_id)
+            run.degraded = True
+            run.status = "failed"
+            run.finished_at = datetime.now(timezone.utc)
+            db.commit()
+        finally:
+            db.close()
+
+
 @router.post("/runs")
 async def create_run(payload: RunIn, user: User = Depends(current_user),
                      db: Session = Depends(get_db)):
@@ -790,13 +818,18 @@ async def create_run(payload: RunIn, user: User = Depends(current_user),
     if project.env == "prod":
         raise HTTPException(403, "演示环境不允许对 prod 项目执行写操作")
 
-    run = Run(project_id=payload.project_id, status="pending", created_by=user.id)
+    run = Run(project_id=payload.project_id, status="pending", created_by=user.id,
+              agent_mode=payload.agent_mode if payload.agent_mode in ("pipeline", "agent") else "pipeline",
+              budget=payload.budget or {})
     db.add(run)
     db.flush()
-    audit(db, user.id, "run.create", f"run={run.id}")
+    audit(db, user.id, "run.create", f"run={run.id}", f"mode={run.agent_mode}")
     db.commit()
 
-    asyncio.create_task(_run_job(run.id, user.id))
+    if run.agent_mode == "agent":
+        asyncio.create_task(_agent_job(run.id, user.id))
+    else:
+        asyncio.create_task(_run_job(run.id, user.id))
     return {"run_id": run.id}
 
 
@@ -818,6 +851,8 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
     return {
         "id": run.id, "status": run.status, "total": run.total,
         "passed": run.passed, "failed": run.failed, "duration_ms": run.duration_ms,
+        "agent_mode": run.agent_mode, "degraded": bool(run.degraded),
+        "summary": run.summary or "",
         "variables": [
             {"name": v.name, "value": v.value_masked, "type": v.value_type,
              "source_run_item_id": v.source_run_item_id, "json_path": v.json_path,
@@ -836,6 +871,70 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
             for item, case, ep in items
         ],
     }
+
+
+@router.get("/runs/{rid}/trace")
+def get_run_trace(rid: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """脱敏后的工具调用轨迹（Agent 与流水线都可用）。"""
+    run = db.get(Run, rid)
+    if run is None:
+        raise HTTPException(404, "运行不存在")
+    require_role(db, user, run.project_id, "viewer")
+    rows = db.query(ToolCall).filter(ToolCall.run_id == rid).order_by(ToolCall.id).all()
+    approvals = db.query(Approval).filter(Approval.run_id == rid).order_by(Approval.id).all()
+    return {
+        "run_id": rid,
+        "agent_mode": run.agent_mode,
+        "degraded": bool(run.degraded),
+        "summary": run.summary or "",
+        "tool_calls": [
+            {"id": t.id, "tool_name": t.tool_name, "level": t.level, "args": t.args_masked,
+             "result_summary": t.result_summary, "ok": t.ok, "error_type": t.error_type,
+             "duration_ms": t.duration_ms, "approval_id": t.approval_id,
+             "created_at": t.created_at.isoformat() if t.created_at else None}
+            for t in rows
+        ],
+        "approvals": [
+            {"id": a.id, "action": a.action, "target": a.target, "status": a.status,
+             "content_hash": a.content_hash, "approved_by": a.approved_by,
+             "approved_at": a.approved_at.isoformat() if a.approved_at else None}
+            for a in approvals
+        ],
+    }
+
+
+@router.post("/approvals/{aid}/approve")
+def approve_request(aid: int, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    row = db.get(Approval, aid)
+    if row is None:
+        raise HTTPException(404, "审批不存在")
+    run = db.get(Run, row.run_id)
+    require_role(db, user, run.project_id, "tester")
+    try:
+        harness.approve(db, aid, user.id)
+    except harness.HarnessError as exc:
+        raise HTTPException(400, exc.message) from exc
+    audit(db, user.id, "approval.approve", f"approval={aid}", f"action={row.action} target={row.target}")
+    db.commit()
+    return {"id": aid, "status": "approved"}
+
+
+@router.post("/approvals/{aid}/reject")
+def reject_request(aid: int, user: User = Depends(current_user),
+                   db: Session = Depends(get_db)):
+    row = db.get(Approval, aid)
+    if row is None:
+        raise HTTPException(404, "审批不存在")
+    run = db.get(Run, row.run_id)
+    require_role(db, user, run.project_id, "tester")
+    try:
+        harness.reject(db, aid, user.id)
+    except harness.HarnessError as exc:
+        raise HTTPException(400, exc.message) from exc
+    audit(db, user.id, "approval.reject", f"approval={aid}")
+    db.commit()
+    return {"id": aid, "status": "rejected"}
 
 
 @router.get("/projects/{pid}/runs")

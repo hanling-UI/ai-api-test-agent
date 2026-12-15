@@ -54,6 +54,19 @@ async def chat_json(system: str, user: str, *, smart: bool = False) -> dict | li
         return {}
 
 
+async def chat_with_tools(messages: list[dict], tools: list[dict], *, smart: bool = False):
+    """带工具定义的一次模型调用，返回 assistant message（可能含 tool_calls）。"""
+    model = LLM_SMART if smart else LLM_FAST
+    resp = await get_client().chat.completions.create(
+        model=model,
+        messages=messages,
+        tools=tools,
+        tool_choice="auto",
+        temperature=0.2,
+    )
+    return resp.choices[0].message
+
+
 async def chat_text(system: str, user: str, *, smart: bool = False) -> str:
     model = LLM_SMART if smart else LLM_FAST
     resp = await get_client().chat.completions.create(
