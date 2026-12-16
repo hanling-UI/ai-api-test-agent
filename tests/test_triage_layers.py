@@ -60,6 +60,13 @@ def test_latency_only_is_uncertain():
     assert v["needs_review"] is True
 
 
+def test_429_is_env_rate_limit():
+    v = _c(expected={"status": 200}, resp_status=429)
+    assert v["verdict"] == "env"
+    assert v["rule_hits"][0]["rule"] == "R9_RATE_LIMIT"
+    assert v["needs_review"] is True
+
+
 def test_4xx_mismatch_is_case_error():
     v = _c(expected={"status": 200}, resp_status=404)
     assert v["verdict"] == "case_error"

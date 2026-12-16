@@ -93,6 +93,13 @@ def classify(
         evidence.append({"layer": "http", "want": want, "got": got, "ok": False})
         confidence = 0.75
         needs_review = True  # 401 也可能是权限缺陷，不能直接结束
+    elif got == 429:
+        verdict = "env"
+        reason = "返回 429：请求被限流/配额受限，不是接口缺陷，需检查调用频率或稍后重试"
+        rule_hits.append(_rule("R9_RATE_LIMIT", {"want": want, "got": got}, reason))
+        evidence.append({"layer": "http", "want": want, "got": got, "ok": False})
+        confidence = 0.8
+        needs_review = True
     else:
         failed_checks = [c for c in detail.get("checks", []) if not c.get("ok")]
         field_fail = [c for c in failed_checks if str(c.get("name", "")).startswith("field:")]
