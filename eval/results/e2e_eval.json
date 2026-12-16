@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-15",
+  "date": "2026-12-16",
   "base": "http://127.0.0.1:8000",
   "checks": [
     {
@@ -15,9 +15,9 @@
       "category": "2_case_selection",
       "check": "变更 run 只覆盖变更接口",
       "ok": true,
-      "detail": "run=1 total=7 endpoints=[('GET', '/orders/{order_id}'), ('POST', '/orders')]",
+      "detail": "run=41 total=7 endpoints=[('GET', '/orders/{order_id}'), ('POST', '/orders')]",
       "data": {
-        "run_id": 1,
+        "run_id": 41,
         "total": 7
       }
     },
@@ -27,7 +27,7 @@
       "ok": true,
       "detail": "[基线] 未带凭证读取订单应返回 401",
       "data": {
-        "run_item_id": 2
+        "run_item_id": 183
       }
     },
     {
@@ -48,14 +48,14 @@
       "category": "6_environment_failure",
       "check": "连接失败归为 env（传输层）",
       "ok": true,
-      "detail": "run=2 total=1",
+      "detail": "run=42 total=1",
       "data": {}
     },
     {
       "category": "7_auth_error",
       "check": "401 归为 env 且标记需复核",
       "ok": true,
-      "detail": "run=3 total=1",
+      "detail": "run=43 total=1",
       "data": {}
     },
     {
