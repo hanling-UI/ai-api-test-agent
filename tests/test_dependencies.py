@@ -1,4 +1,4 @@
-"""阶段 B 单元测试：JSONPath 变量提取、依赖分层、变量注入。"""
+"""JSONPath 变量提取、依赖分层、变量注入。"""
 import asyncio
 from types import SimpleNamespace
 

@@ -1,4 +1,4 @@
-"""阶段 E 单元测试：PR diff 解析、审批+幂等外部写入（monkeypatch GitHub）。"""
+"""PR diff 解析、审批+幂等外部写入（monkeypatch GitHub）。"""
 import asyncio
 
 import pytest

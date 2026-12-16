@@ -1,4 +1,4 @@
-﻿# 本地演示启动脚本（项目二）
+﻿# 本地演示启动脚本
 # 用法：在 PowerShell 里进入项目目录后运行
 #   .\run_demo.ps1
 # 保持这个窗口不关；打开 http://127.0.0.1:8000 。按 Ctrl+C 停止。
@@ -90,7 +90,7 @@ if ($realGithub) {
     $env:GITHUB_TOKEN = ''
 }
 
-# Agent 模式需要模型 key：优先用环境变量；否则尝试读取兄弟项目（项目一）的 .env
+# Agent 模式需要模型 key：优先用环境变量；否则尝试读取相邻仓库的 .env
 if (-not $env:OPENAI_API_KEY) {
     $sib = Join-Path (Split-Path $root -Parent) 'gpt-researcher-hybrid-retrieval\.env'
     if (Test-Path $sib) {

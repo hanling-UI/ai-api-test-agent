@@ -147,7 +147,7 @@ class Run(Base):
     failed: Mapped[int] = mapped_column(Integer, default=0)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    # 阶段 C/E：变更来源、commit 绑定、Agent 模式与预算快照
+    # 变更来源、commit 绑定、Agent 模式与预算快照
     change_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     commit_sha: Mapped[str] = mapped_column(String(80), default="")
     agent_mode: Mapped[str] = mapped_column(String(20), default="pipeline")  # pipeline/agent
@@ -223,7 +223,7 @@ class RunItem(Base):
     assert_detail: Mapped[dict] = mapped_column(JSON, default=dict)
     verdict: Mapped[str] = mapped_column(String(20), default="")  # bug/case_error/env/precondition_failed/uncertain
     verdict_reason: Mapped[str] = mapped_column(Text, default="")
-    # 阶段 D：证据与规则命中、版本、人工改判
+    # 证据与规则命中、版本、人工改判
     verdict_evidence: Mapped[list] = mapped_column(JSON, default=list)
     rule_hits: Mapped[list] = mapped_column(JSON, default=list)
     triage_version: Mapped[str] = mapped_column(String(20), default="v1")

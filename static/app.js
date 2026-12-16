@@ -112,14 +112,14 @@ async function viewCases() {
     <div class="row" style="margin-top:10px">
       <span class="muted">被测服务：<code id="baseUrlText">-</code></span>
       <button id="btnEditBase" class="ghost">修改地址</button>
-      <button id="btnLogin" class="btn-ghost" title="仅当被测服务打开就需要输口令时才用（如本站示例项目一）">🔑 服务有口令？</button>
+      <button id="btnLogin" class="btn-ghost" title="仅当被测服务打开就需要输口令时才用（如本站示例项目）">🔑 服务有口令？</button>
       <button id="btnHeaders" class="ghost">设置请求头</button>
       <span class="muted" id="headerHint"></span>
     </div>
     <p class="muted" style="margin:8px 0 0;line-height:1.8">
       <b>默认流程</b>：直接点「从服务地址导入」→「生成用例」→「执行」，大多数服务不需要任何鉴权配置。<br>
       <b>上传 spec</b>：服务没暴露文档、或文档被登录拦住时，直接把 JSON/YAML 文件传进来。<br>
-      <b>🔑 服务有口令？</b>：只有当打开服务就要输密码时（比如本站的示例项目一）才用，Agent 会帮你登录拿 Cookie。<br>
+      <b>🔑 服务有口令？</b>：只有当打开服务就要输密码时（比如本站的示例项目）才用，Agent 会帮你登录拿 Cookie。<br>
       <b>设置请求头</b>：需要固定 API-Key 或已有 Cookie 时手工填。
     </p>`;
   main.appendChild(head);

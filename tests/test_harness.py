@@ -1,4 +1,4 @@
-"""阶段 C 单元测试：预算、审批、幂等、工具参数校验（SQLite 内存库）。"""
+"""预算、审批、幂等、工具参数校验（SQLite 内存库）。"""
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker

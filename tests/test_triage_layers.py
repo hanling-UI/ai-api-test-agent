@@ -1,4 +1,4 @@
-"""阶段 D 单元测试：分层证据归因。"""
+"""分层证据归因。"""
 from app.services.triage_layers import classify, TRIAGE_VERSION
 
 

@@ -1,4 +1,4 @@
-"""临时验证用：一个带口令门禁的服务（模拟项目一的鉴权方式）。"""
+"""一个带口令门禁的示例服务（模拟需要鉴权的接口）。"""
 from fastapi import FastAPI, Form, HTTPException
 from fastapi.responses import JSONResponse
 

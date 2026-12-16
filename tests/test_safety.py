@@ -1,4 +1,4 @@
-"""阶段 A/B 单元测试：安全边界、凭证隔离、脱敏、路径参数阻断。"""
+"""安全边界、凭证隔离、脱敏、路径参数阻断。"""
 from types import SimpleNamespace
 
 import pytest
