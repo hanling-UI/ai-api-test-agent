@@ -5,7 +5,7 @@
   try { token = localStorage.getItem('token') || ''; } catch (e) {}
   if (!token) { location.href = '/login'; return; }
 
-  var state = { projectId: null, change: null, runId: null, run: null, approvals: {} };
+  var state = { projectId: null, change: null, runId: null, run: null, trace: null, approvals: {} };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -57,6 +57,8 @@
   function renderChange() {
     var ch = state.change;
     if (!ch) { $('changeInfo').textContent = '尚未读取变更'; $('changeEndpoints').innerHTML = '—'; return; }
+    if ($('repo') && ch.repo) $('repo').value = ch.repo;
+    if ($('pr') && ch.pr_number != null) $('pr').value = String(ch.pr_number);
     $('changeInfo').innerHTML = '变更 #' + ch.id + ' · ' + esc(ch.repo) + ' #' + esc(ch.pr_number) +
       ' · commit ' + esc((ch.commit_sha || '').slice(0, 10)) + ' · 风险 ' + esc(ch.risk_level) +
       '<br>' + esc(ch.title) + '<br>' + esc(ch.summary);
@@ -65,6 +67,44 @@
       return '<div>' + esc(e.method) + ' ' + esc(e.path) + ' <span class="wb-small">(' + esc(e.change_type) +
         (e.endpoint_id ? '，已匹配接口 #' + e.endpoint_id : '，未在项目中导入') + ')</span></div>';
     }).join('') : '（未解析到接口变更）';
+  }
+
+  function renderVariables() {
+    var vars = (state.run && state.run.variables) || [];
+    if (!vars.length) { $('runVariables').textContent = '变量：无'; return; }
+    $('runVariables').innerHTML = '<div class="wb-small">变量：</div>' + vars.map(function (v) {
+      return '<div>' + esc(v.name) + ' = <code>' + esc(v.value) + '</code> <span class="wb-small">' +
+        esc(v.type || '') + (v.status ? ' · ' + esc(v.status) : '') +
+        (v.json_path ? ' · jsonpath ' + esc(v.json_path) : '') + '</span></div>';
+    }).join('');
+  }
+
+  function renderTrace(tr) {
+    var calls = (tr && tr.tool_calls) || [];
+    var approvals = (tr && tr.approvals) || [];
+    var html = '<div class="wb-small">工具调用 ' + calls.length + ' 次 · 审批 ' + approvals.length + ' 条</div>';
+    if (!calls.length) html += '<div class="wb-small">暂无工具调用</div>';
+    html += calls.map(function (t) {
+      var obj = { args: t.args, result_summary: t.result_summary, error_type: t.error_type, approval_id: t.approval_id };
+      return '<div class="wb-item"><b>' + esc(t.tool_name) + '</b> <span class="wb-small">' +
+        esc(t.level || '') + ' · ' + (t.ok ? '成功' : '失败') + ' · ' + esc(t.duration_ms) + 'ms' +
+        (t.approval_id ? ' · 审批 #' + esc(t.approval_id) : '') + '</span>' +
+        '<pre>' + esc(JSON.stringify(obj, null, 2)) + '</pre></div>';
+    }).join('');
+    html += approvals.map(function (a) {
+      return '<div class="wb-item"><b>审批 #' + esc(a.id) + '</b> <span class="wb-small">' +
+        esc(a.action) + ' · ' + esc(a.status) + ' · 目标 ' + esc(a.target) +
+        (a.approved_at ? ' · ' + esc(a.approved_at) : '') + '</span></div>';
+    }).join('');
+    $('runTrace').innerHTML = html;
+  }
+
+  async function loadTrace() {
+    if (!state.runId) { $('runTrace').textContent = '—'; return; }
+    try {
+      state.trace = await api('/api/runs/' + state.runId + '/trace');
+      renderTrace(state.trace);
+    } catch (e) { $('runTrace').textContent = '加载 trace 失败：' + e.message; }
   }
 
   async function createChange() {
@@ -88,6 +128,7 @@
         method: 'POST', body: JSON.stringify({ agent_mode: mode }),
       });
       state.runId = r.run_id;
+      $('runIdInput').value = String(r.run_id);
       $('runStatus').textContent = 'run #' + r.run_id + ' 运行中…';
       pollRun();
     } catch (e) { msg('创建 run 失败：' + e.message); }
@@ -106,14 +147,11 @@
       await new Promise(function (r) { setTimeout(r, 1000); });
     }
     $('runSummary').textContent = state.run && state.run.summary ? ('Agent 总结：' + state.run.summary) : '';
-    if (state.run && state.run.agent_mode === 'agent') {
-      try {
-        var tr = await api('/api/runs/' + state.runId + '/trace');
-        if (tr.tool_calls && tr.tool_calls.length) {
-          $('runSummary').textContent += ' | 工具调用 ' + tr.tool_calls.length + ' 次';
-        }
-      } catch (e) {}
+    await loadTrace();
+    if (state.trace && state.trace.tool_calls && state.trace.tool_calls.length) {
+      $('runSummary').textContent += ' | 工具调用 ' + state.trace.tool_calls.length + ' 次';
     }
+    renderVariables();
     renderItems();
     loadIssues();
   }
@@ -150,6 +188,7 @@
         (it.manual_verdict ? '（人工改判：' + esc(it.manual_verdict) + '）' : '') + '</div>' +
         rules + ev +
         '<div class="wb-small">请求：' + esc(JSON.stringify(it.request)) + '</div>' +
+        (it.resp_body ? '<div class="wb-small">响应：<pre>' + esc(it.resp_body) + '</pre></div>' : '') +
         '<div class="wb-small">断言：' + esc(JSON.stringify(it.assert_detail)) + '</div>' +
         actions + '</div>';
     }).join('');
@@ -204,6 +243,42 @@
     catch (e) { msg('驳回失败：' + e.message); }
   }
 
+  async function loadExistingRun(rid) {
+    rid = parseInt(rid, 10);
+    if (!rid) { msg('请输入 run ID'); return; }
+    msg('加载已有 run #' + rid + '…');
+    try {
+      var run = await api('/api/runs/' + rid);
+      state.runId = run.id;
+      state.run = run;
+      if (run.change_id) {
+        try { state.change = await api('/api/changes/' + run.change_id); }
+        catch (e) { state.change = null; }
+      } else {
+        state.change = null;
+      }
+      renderChange();
+      if (run.project_id) {
+        state.projectId = String(run.project_id);
+        var sel = $('projectSelect');
+        if (sel && Array.prototype.some.call(sel.options, function (o) { return o.value === state.projectId; })) {
+          sel.value = state.projectId;
+        }
+        try { localStorage.setItem('lastProject', state.projectId); } catch (e) {}
+      }
+      $('runIdInput').value = String(run.id);
+      $('runStatus').textContent = 'run #' + run.id + ' 状态：' + run.status +
+        (run.agent_mode === 'agent' ? '（Agent' + (run.degraded ? '，已降级' : '') + '）' : '') +
+        ' 通过 ' + run.passed + ' / 失败 ' + run.failed;
+      $('runSummary').textContent = run.summary ? ('Agent 总结：' + run.summary) : '';
+      await loadTrace();
+      renderVariables();
+      renderItems();
+      await loadIssues();
+      msg('已加载已有 run #' + run.id);
+    } catch (e) { msg('加载 run 失败：' + e.message); }
+  }
+
   async function loadIssues() {
     if (!state.projectId) return;
     try {
@@ -224,6 +299,13 @@
     $('btnChange').onclick = createChange;
     $('btnRunPipeline').onclick = function () { startRun('pipeline'); };
     $('btnRunAgent').onclick = function () { startRun('agent'); };
-    loadIssues();
+    $('btnLoadRun').onclick = function () {
+      var rid = parseInt($('runIdInput').value, 10);
+      if (!rid) { msg('请输入 run ID'); return; }
+      loadExistingRun(rid);
+    };
+    var initialRun = parseInt(new URLSearchParams(location.search).get('run') || '', 10);
+    if (initialRun) { await loadExistingRun(initialRun); }
+    else { loadIssues(); }
   });
 })();

@@ -879,7 +879,8 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
     )
     variables = db.query(RunVariable).filter(RunVariable.run_id == rid).all()
     return {
-        "id": run.id, "status": run.status, "total": run.total,
+        "id": run.id, "project_id": run.project_id, "change_id": run.change_id,
+        "commit_sha": run.commit_sha, "status": run.status, "total": run.total,
         "passed": run.passed, "failed": run.failed, "duration_ms": run.duration_ms,
         "agent_mode": run.agent_mode, "degraded": bool(run.degraded),
         "llm_calls": run.llm_calls or 0,
