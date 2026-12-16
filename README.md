@@ -1,6 +1,6 @@
-# API 变更风险审查与回归处理 Agent
+# AI 接口测试 Agent
 
-该服务根据 GitHub PR 或手动变更识别受影响的 API，生成并执行绑定 commit 的回归测试，按证据对失败进行分层归因，并在人工审批后创建 GitHub Issue。
+AI 接口测试 Agent 根据 GitHub PR 或手动变更识别受影响的 API，生成并执行绑定 commit 的回归测试，按证据对失败进行分层归因，并在人工审批后创建 GitHub Issue。
 
 ## 功能
 
@@ -121,7 +121,7 @@ GitHub 访问令牌建议使用 fine-grained PAT，至少授予 Pull requests �
 python -m pytest tests eval\test_metrics.py -q
 ```
 
-`tests/` 包含单元测试和权限、迁移、调度相关回归测试；`eval/` 提供安全、端到端和归因检查脚本。端到端脚本需要先启动数据库、mock 服务和应用。
+`tests/` 包含单元测试和权限、调度相关回归测试；`eval/` 提供安全、端到端和归因检查脚本。端到端脚本需要先启动数据库、mock 服务和应用。
 
 ## 项目结构
 
@@ -150,4 +150,4 @@ api-test-agent/
 ## 文档
 
 - [架构与流程](docs/ARCHITECTURE.md)
-- [数据模型与迁移](docs/SCHEMA.md)
+- [数据模型](docs/SCHEMA.md)

@@ -46,4 +46,4 @@
 
 ## 数据模型
 
-表结构、列级迁移和兼容性说明见 [SCHEMA.md](SCHEMA.md)。
+表结构见 [SCHEMA.md](SCHEMA.md)。
