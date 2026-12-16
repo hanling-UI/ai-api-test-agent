@@ -244,7 +244,7 @@ TOOLS: dict[str, ToolSpec] = {
         "读取失败用例的脱敏证据（请求、断言、状态码、归因）。", _get_failure_evidence),
     "draft_issue": ToolSpec(
         "draft_issue", "write_draft", DraftIssueIn,
-        "为判为 bug 的失败项生成缺陷草稿（不写外部系统）。", _draft_issue),
+        "仅当回归统计或失败证据中存在 verdict='bug' 的项时，为其生成缺陷草稿（不写外部系统）；没有 bug 或证据不足时不要调用。", _draft_issue),
     "get_pr_changes": ToolSpec(
         "get_pr_changes", "read", GetPrChangesIn,
         "读取指定仓库 PR 的文件差异，解析出被改动的接口（method+path）。", _get_pr_changes),
