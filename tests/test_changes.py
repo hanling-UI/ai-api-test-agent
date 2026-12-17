@@ -121,3 +121,23 @@ def test_create_issue_requires_approval_and_is_idempotent(db, monkeypatch):
                                     {"run_id": run.id, "run_item_id": item.id, "approval_id": appr2.id}))
     assert res2.get("idempotent") is True
     assert len(calls) == 1
+
+
+def test_lost_response_never_causes_second_issue(db, monkeypatch):
+    user, run, item = _setup(db)
+    attempts = []
+
+    async def timeout(*args, **kwargs):
+        attempts.append(1)
+        raise github.GitHubError("github_unreachable", "timeout after send")
+
+    monkeypatch.setattr(github, "create_issue", timeout)
+    for code in ("github_unreachable", "external_write_pending"):
+        approval = _approval(db, run, item)
+        harness.approve(db, approval.id, user.id)
+        db.commit()
+        with pytest.raises(harness.HarnessError) as exc:
+            asyncio.run(execute_tool(db, run, user, "create_issue", {
+                "run_id": run.id, "run_item_id": item.id, "approval_id": approval.id}))
+        assert exc.value.code == code
+    assert attempts == [1]

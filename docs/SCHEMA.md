@@ -105,7 +105,7 @@
 | endpoint_id | Integer | 对应接口，可为空 |
 | method | String(10) | HTTP 方法 |
 | path | String(300) | 接口路径 |
-| change_type | String(20) | added、modified、removed |
+| change_type | String(20) | added、modified、removed、ambiguous |
 | diff_summary | Text | diff 摘要 |
 
 ## 运行与归因
@@ -123,13 +123,20 @@
 | created_by | Integer | 创建人，关联 users.id |
 | change_id | Integer | 关联的变更，可为空 |
 | commit_sha | String(80) | 绑定的 commit |
-| agent_mode | String(20) | pipeline 或 agent |
+| agent_mode | String(20) | pipeline、agent、multi 或工具子任务 tool |
 | budget | JSON | 运行预算与用量 |
 | degraded | Boolean | 是否发生模型降级 |
 | llm_calls | Integer | 模型调用次数 |
 | summary | Text | 运行摘要 |
 | started_at | DateTime | 开始时间 |
 | finished_at | DateTime | 结束时间，可为空 |
+
+### regression_links
+
+| 列 | 类型 | 说明 |
+|---|---|---|
+| parent_id | Integer | 主键，关联 runs.id，限制每个 Agent 父任务只能登记一次回归 |
+| child_id | Integer | 唯一，关联 runs.id，用于复用结果和读取证据 |
 
 ### run_items
 

@@ -15,7 +15,7 @@ from .config import OPENAI_API_KEY
 from .db import SessionLocal, get_db
 from .graph import resume_run, start_run
 from .models import (
-    Approval, AuditLog, Case, CaseDependency, Change, ChangeEndpoint, Endpoint, ExternalWrite, Issue,
+    Approval, AuditLog, Case, CaseDependency, Change, ChangeEndpoint, Endpoint, ExternalWrite, Issue, RegressionLink,
     Project, ProjectMember, Run, RunItem, RunVariable, ToolCall, User,
 )
 from .security import (
@@ -869,17 +869,19 @@ def get_run(rid: int, user: User = Depends(current_user), db: Session = Depends(
     if run is None:
         raise HTTPException(404, "运行不存在")
     require_role(db, user, run.project_id, "viewer")
+    link = db.get(RegressionLink, rid)
+    result_id = link.child_id if link else rid
     items = (
         db.query(RunItem, Case, Endpoint)
         .join(Case, Case.id == RunItem.case_id)
         .join(Endpoint, Endpoint.id == Case.endpoint_id)
-        .filter(RunItem.run_id == rid)
+        .filter(RunItem.run_id == result_id)
         .order_by(RunItem.status.desc(), RunItem.id)
         .all()
     )
-    variables = db.query(RunVariable).filter(RunVariable.run_id == rid).all()
+    variables = db.query(RunVariable).filter(RunVariable.run_id == result_id).all()
     return {
-        "id": run.id, "project_id": run.project_id, "change_id": run.change_id,
+        "id": run.id, "result_run_id": result_id, "project_id": run.project_id, "change_id": run.change_id,
         "commit_sha": run.commit_sha, "status": run.status, "total": run.total,
         "passed": run.passed, "failed": run.failed, "duration_ms": run.duration_ms,
         "agent_mode": run.agent_mode, "degraded": bool(run.degraded),
@@ -944,15 +946,17 @@ def get_run_trace(rid: int, user: User = Depends(current_user), db: Session = De
     if run is None:
         raise HTTPException(404, "运行不存在")
     require_role(db, user, run.project_id, "viewer")
-    rows = db.query(ToolCall).filter(ToolCall.run_id == rid).order_by(ToolCall.id).all()
-    approvals = db.query(Approval).filter(Approval.run_id == rid).order_by(Approval.id).all()
+    link = db.get(RegressionLink, rid)
+    ids = [rid, link.child_id] if link else [rid]
+    rows = db.query(ToolCall).filter(ToolCall.run_id.in_(ids)).order_by(ToolCall.id).all()
+    approvals = db.query(Approval).filter(Approval.run_id.in_(ids)).order_by(Approval.id).all()
     return {
         "run_id": rid,
         "agent_mode": run.agent_mode,
         "degraded": bool(run.degraded),
         "summary": run.summary or "",
         "tool_calls": [
-            {"id": t.id, "tool_name": t.tool_name, "level": t.level, "args": t.args_masked,
+            {"id": t.id, "run_id": t.run_id, "tool_name": t.tool_name, "level": t.level, "args": t.args_masked,
              "result_summary": t.result_summary, "ok": t.ok, "error_type": t.error_type,
              "duration_ms": t.duration_ms, "approval_id": t.approval_id,
              "created_at": t.created_at.isoformat() if t.created_at else None}

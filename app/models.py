@@ -136,6 +136,13 @@ class ChangeEndpoint(Base):
     diff_summary: Mapped[str] = mapped_column(Text, default="")
 
 
+class RegressionLink(Base):
+    """Reserve a single execution per Agent task before sending requests."""
+    __tablename__ = "regression_links"
+    parent_id: Mapped[int] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), primary_key=True)
+    child_id: Mapped[int] = mapped_column(ForeignKey("runs.id"), unique=True)
+
+
 class Run(Base):
     __tablename__ = "runs"
 

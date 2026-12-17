@@ -7,11 +7,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from ..models import Case, Endpoint, Issue, Project, Run, RunItem, User
-from ..services import harness
+from ..models import Case, Endpoint, Issue, Project, RegressionLink, Run, RunItem, User
+from ..services import harness, safety
 from ..services.issues import build_issue
 
 
@@ -32,8 +32,8 @@ class SelectCasesIn(BaseModel):
 
 class RunRegressionIn(BaseModel):
     project_id: int | None = None
-    case_ids: list[int] | None = None
-    max_cases: int = Field(default=50, ge=1, le=200)
+    # Scope is taken from the persisted change, never expanded by model input.
+    model_config = ConfigDict(extra="forbid")
 
 
 class GetRunIn(BaseModel):
@@ -44,6 +44,7 @@ class FailureEvidenceIn(BaseModel):
     run_id: int
     run_item_id: int | None = None
     limit: int = Field(default=10, ge=1, le=50)
+    after_item_id: int = Field(default=0, ge=0)
 
 
 class DraftIssueIn(BaseModel):
@@ -83,6 +84,9 @@ async def _select_cases(db: Session, user: User, run: Run, a: SelectCasesIn) -> 
     q = (db.query(Case, Endpoint)
          .join(Endpoint, Endpoint.id == Case.endpoint_id)
          .filter(Endpoint.project_id == pid, Case.enabled.is_(True)))
+    if run.change_id:
+        from ..models import ChangeEndpoint
+        q = q.filter(Endpoint.id.in_(db.query(ChangeEndpoint.endpoint_id).filter_by(change_id=run.change_id)))
     rows = q.order_by(Case.id).all()
     if a.only_read_only:
         rows = [(c, e) for c, e in rows if e.method.upper() in ("GET", "HEAD")]
@@ -97,26 +101,44 @@ async def _run_regression(db: Session, user: User, run: Run, a: RunRegressionIn)
 
     if a.project_id is not None and a.project_id != run.project_id:
         raise harness.HarnessError("out_of_scope", "工具参数 project_id 与当前 run 不属于同一项目")
+    from sqlalchemy.exc import IntegrityError
+
+    previous = db.get(RegressionLink, run.id)
+    if previous:
+        existing = db.get(Run, previous.child_id, populate_existing=True)
+        if existing and existing.status in ("done", "awaiting_confirm"):
+            bugs = db.query(RunItem).filter_by(run_id=existing.id, verdict="bug").count()
+            return {"run_id": existing.id, "reused": True, "stats": {
+                "total": existing.total, "passed": existing.passed,
+                "failed": existing.failed, "bugs": bugs}}
+        raise harness.HarnessError("uncertain_execution", "已发起的回归尚未确认，禁止重试")
     sub = Run(project_id=a.project_id or run.project_id, status="pending", created_by=user.id,
               agent_mode="tool", commit_sha=run.commit_sha or "",
               change_id=getattr(run, "change_id", None))
     db.add(sub)
-    db.commit()
+    db.flush()
+    db.add(RegressionLink(parent_id=run.id, child_id=sub.id))
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise harness.HarnessError("already_claimed", "已有回归执行记录") from exc
     stats = await pipeline.execute_and_analyze(sub.id, user.id)
     return {"run_id": sub.id, "stats": stats}
 
 
 async def _get_run_status(db: Session, user: User, run: Run, a: GetRunIn) -> dict:
     r = db.get(Run, a.run_id)
-    if r is None:
+    if r is None or r.project_id != run.project_id:
         raise harness.HarnessError("not_found", f"run {a.run_id} 不存在")
     return {"run_id": r.id, "status": r.status, "total": r.total,
             "passed": r.passed, "failed": r.failed, "duration_ms": r.duration_ms}
 
 
 async def _get_failure_evidence(db: Session, user: User, run: Run, a: FailureEvidenceIn) -> dict:
-    from ..services import safety
-
+    target = db.get(Run, a.run_id)
+    if target is None or target.project_id != run.project_id:
+        raise harness.HarnessError("out_of_scope", "目标运行不在当前项目内")
     q = (db.query(RunItem, Case, Endpoint)
          .join(Case, Case.id == RunItem.case_id)
          .join(Endpoint, Endpoint.id == Case.endpoint_id)
@@ -124,8 +146,9 @@ async def _get_failure_evidence(db: Session, user: User, run: Run, a: FailureEvi
                  RunItem.status.in_(("failed", "error", "blocked"))))
     if a.run_item_id:
         q = q.filter(RunItem.id == a.run_item_id)
-    rows = q.order_by(RunItem.id).all()[: a.limit]
-    return {"run_id": a.run_id, "count": len(rows),
+    page = q.filter(RunItem.id > a.after_item_id).order_by(RunItem.id).limit(a.limit + 1).all()
+    rows = page[:a.limit]
+    return {"run_id": a.run_id, "count": len(rows), "has_more": len(page) > len(rows),
             "items": [{
                 "run_item_id": it.id, "case": c.name, "method": e.method, "path": e.path,
                 "status": it.status, "verdict": it.verdict, "reason": it.verdict_reason,
@@ -137,10 +160,14 @@ async def _get_failure_evidence(db: Session, user: User, run: Run, a: FailureEvi
 
 
 async def _draft_issue(db: Session, user: User, run: Run, a: DraftIssueIn) -> dict:
+    target = db.get(Run, a.run_id)
+    if target is None or target.project_id != run.project_id:
+        raise harness.HarnessError("out_of_scope", "目标运行不在当前项目内")
     q = (db.query(RunItem, Case, Endpoint)
          .join(Case, Case.id == RunItem.case_id)
          .join(Endpoint, Endpoint.id == Case.endpoint_id)
-         .filter(RunItem.run_id == a.run_id, RunItem.verdict == "bug"))
+         .filter(RunItem.run_id == a.run_id, RunItem.verdict == "bug",
+                 RunItem.manual_verdict.in_(("", "bug"))))
     if a.run_item_id:
         q = q.filter(RunItem.id == a.run_item_id)
     created = 0
@@ -156,16 +183,26 @@ async def _draft_issue(db: Session, user: User, run: Run, a: DraftIssueIn) -> di
 
 
 async def _get_pr_changes(db: Session, user: User, run: Run, a: GetPrChangesIn) -> dict:
+    from ..models import Change
     from ..services import github
+    from ..services.impact import analyze_pr
 
+    change = db.get(Change, run.change_id) if run.change_id else None
+    if not change or (change.repo, change.pr_number) != (a.repo, a.pr_number):
+        raise harness.HarnessError("out_of_scope", "仅可读取本次绑定的 PR")
+    if change.project_id != run.project_id:
+        raise harness.HarnessError("out_of_scope", "变更与项目不匹配")
     pr = await github.get_pr(a.repo, a.pr_number)
+    if (pr.get("head") or {}).get("sha") != change.commit_sha:
+        raise harness.HarnessError("stale_change", "PR 已更新，请重新读取变更")
     files = await github.get_pr_files(a.repo, a.pr_number)
+    endpoints, warnings = await analyze_pr(a.repo, pr, files)
     return {
         "repo": a.repo, "pr_number": a.pr_number,
         "title": pr.get("title", ""),
         "commit_sha": (pr.get("head") or {}).get("sha", ""),
         "base_sha": (pr.get("base") or {}).get("sha", ""),
-        "endpoints": github.parse_changed_endpoints(files),
+        "endpoints": endpoints, "review_reasons": warnings,
     }
 
 
@@ -175,7 +212,7 @@ async def _create_issue(db: Session, user: User, run: Run, a: CreateIssueIn) -> 
     from ..services.issues import external_issue_payload
 
     target_run = db.get(Run, a.run_id)
-    if target_run is None:
+    if target_run is None or target_run.project_id != run.project_id:
         raise harness.HarnessError("not_found", f"run {a.run_id} 不存在")
     item = db.get(RunItem, a.run_item_id)
     if item is None or item.run_id != a.run_id:
@@ -207,7 +244,10 @@ async def _create_issue(db: Session, user: User, run: Run, a: CreateIssueIn) -> 
     try:
         result = await github.create_issue(repo, payload["title"], payload["body"])
     except github.GitHubError as exc:
-        row.status = "failed"
+        # A lost response does not prove the server did not create the issue.
+        row.status = "failed" if exc.code in {
+            "not_found", "permission_denied", "ratelimit", "github_http_422"
+        } else "pending"
         db.commit()
         raise harness.HarnessError(exc.code, exc.message) from exc
     row.external_url = str(result.get("html_url") or "")
@@ -297,6 +337,10 @@ async def execute_tool(db: Session, run: Run, user: User, name: str, args: dict[
 
     t0 = time.perf_counter()
     try:
+        if isinstance(parsed, (GetRunIn, FailureEvidenceIn, DraftIssueIn, CreateIssueIn)):
+            link = db.get(RegressionLink, run.id)
+            if parsed.run_id != run.id and (not link or parsed.run_id != link.child_id):
+                raise harness.HarnessError("out_of_scope", "只允许访问本次任务及其回归记录")
         result = await spec.fn(db, user, run, parsed)
     except harness.HarnessError as exc:
         db.rollback()
@@ -317,6 +361,6 @@ async def execute_tool(db: Session, run: Run, user: User, name: str, args: dict[
 
     harness.log_tool_call(db, run.id, name, spec.level, parsed.model_dump(), ok=True,
                           duration_ms=int((time.perf_counter() - t0) * 1000),
-                          result_summary=str(result)[:300])
+                          result_summary=str(safety.sanitize_obj(result))[:300])
     db.commit()
     return result

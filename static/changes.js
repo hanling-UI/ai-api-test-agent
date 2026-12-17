@@ -65,7 +65,7 @@
     var eps = ch.endpoints || [];
     $('changeEndpoints').innerHTML = eps.length ? eps.map(function (e) {
       return '<div>' + esc(e.method) + ' ' + esc(e.path) + ' <span class="wb-small">(' + esc(e.change_type) +
-        (e.endpoint_id ? '，已匹配接口 #' + e.endpoint_id : '，未在项目中导入') + ')</span></div>';
+        (e.endpoint_id ? '，已匹配接口 #' + e.endpoint_id : '，未参与执行') + ')</span> ' + esc(e.diff_summary || '') + '</div>';
     }).join('') : '（未解析到接口变更）';
   }
 
@@ -142,7 +142,8 @@
       state.run = run;
       $('runStatus').textContent = 'run #' + run.id + ' 状态：' + run.status +
         (run.agent_mode === 'agent' ? '（Agent' + (run.degraded ? '，已降级' : '') + '）' : '') +
-        ' 通过 ' + run.passed + ' / 失败 ' + run.failed;
+        ' 通过 ' + run.passed + ' / 失败 ' + run.failed +
+        (run.status === 'done' && !run.total ? ' · 未执行用例，需复核' : '');
       if (['done', 'failed', 'awaiting_confirm', 'interrupted'].indexOf(run.status) >= 0) break;
       await new Promise(function (r) { setTimeout(r, 1000); });
     }
@@ -206,7 +207,7 @@
 
   async function requestApproval(iid) {
     try {
-      var r = await api('/api/runs/' + state.runId + '/items/' + iid + '/approval', { method: 'POST' });
+      var r = await api('/api/runs/' + (state.run.result_run_id || state.runId) + '/items/' + iid + '/approval', { method: 'POST' });
       state.approvals[iid] = r.approval_id;
       msg('已发起审批 #' + r.approval_id + '，目标：' + r.target + '。确认后点击“批准并提交”。');
       renderApprovalPrompt(iid, r);
@@ -230,7 +231,7 @@
   async function approveAndSubmit(iid, aid) {
     try {
       await api('/api/approvals/' + aid + '/approve', { method: 'POST' });
-      var r = await api('/api/runs/' + state.runId + '/items/' + iid + '/create-issue', {
+      var r = await api('/api/runs/' + (state.run.result_run_id || state.runId) + '/items/' + iid + '/create-issue', {
         method: 'POST', body: JSON.stringify({ approval_id: aid }),
       });
       msg('已提交：' + (r.issue_url || '(无 URL)') + (r.idempotent ? '（幂等命中，未重复创建）' : ''));
@@ -269,7 +270,8 @@
       $('runIdInput').value = String(run.id);
       $('runStatus').textContent = 'run #' + run.id + ' 状态：' + run.status +
         (run.agent_mode === 'agent' ? '（Agent' + (run.degraded ? '，已降级' : '') + '）' : '') +
-        ' 通过 ' + run.passed + ' / 失败 ' + run.failed;
+        ' 通过 ' + run.passed + ' / 失败 ' + run.failed +
+        (run.status === 'done' && !run.total ? ' · 未执行用例，需复核' : '');
       $('runSummary').textContent = run.summary ? ('Agent 总结：' + run.summary) : '';
       await loadTrace();
       renderVariables();
