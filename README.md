@@ -80,6 +80,12 @@ docker compose up -d --build
 4. 对需要人工判断的结果进行改判，或生成缺陷草稿。
 5. 审批后提交外写，创建 GitHub Issue。
 
+## 演示与评测
+
+- 本地可复现演示路径（`demo/demo-store#42`，无真实 GitHub token）和真实 GitHub 测试仓库的 run 44 完整 trace：[docs/DEMO.md](docs/DEMO.md)。
+- 10 个受控任务、15 类受控场景 × 3 次的场景定义、标签来源和计算口径：[docs/EVALUATION.md](docs/EVALUATION.md)。
+- 上述真实 GitHub 验证的 PR 是测试仓库的 PR；被测 API 是本地受控服务，不是生产系统或客户试点。
+
 ## GitHub 集成
 
 默认使用本地 mock GitHub。需要访问真实 GitHub 时，在 `.env` 中配置：
@@ -151,3 +157,5 @@ api-test-agent/
 
 - [架构与流程](docs/ARCHITECTURE.md)
 - [数据模型](docs/SCHEMA.md)
+- [演示路径与 run 44 trace](docs/DEMO.md)
+- [受控场景评测口径](docs/EVALUATION.md)
